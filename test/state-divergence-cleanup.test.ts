@@ -147,13 +147,22 @@ describe("/loop usage strings — --skip-review removed", () => {
     expect(usage![0]).not.toContain("--skip-review");
   });
 
-  it("SPEC.md does not advertise --skip-review", () => {
-    expect(readRel("SPEC.md")).not.toContain("--skip-review");
-  });
-
-  it("README.md does not advertise --skip-review", () => {
-    if (existsSync(resolve(ROOT, "README.md"))) {
-      expect(readRel("README.md")).not.toContain("--skip-review");
+  it("user-facing docs do not advertise --skip-review (missing files are skipped)", () => {
+    // Guarded by existence: SPEC.md may be absent from a working tree, so the
+    // assertion must not crash. It checks whatever user-facing docs are present.
+    // Dev notes under internal/ legitimately discuss the removed flag and are
+    // intentionally out of scope (this is about user-facing advertising).
+    const userFacingDocs = [
+      "SPEC.md",
+      "README.md",
+      "CHANGELOG.md",
+      "docs/architecture.md",
+      "docs/spec-authoring.md",
+      "specs/cross-session-bridge.md",
+      "prompt-forge/README.md",
+    ];
+    for (const p of userFacingDocs.filter((f) => existsSync(resolve(ROOT, f)))) {
+      expect(readRel(p)).not.toContain("--skip-review");
     }
   });
 });
