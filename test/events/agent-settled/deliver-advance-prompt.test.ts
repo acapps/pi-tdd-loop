@@ -77,7 +77,7 @@ function makeMockLang(): LanguageConfig {
       promptCleanerRestart: () => "",
       promptTesterDisputeFix: () => "",
       promptTesterHoldback: () => "",
-      promptWriterHoldbackNotice: () => "",
+      promptWriterHoldbackNotice: () => "HOLDBACK NOTICE",
       promptConsolidationStatus: () => "",
     },
     refusalMessage: { phaseA: "", negotiate: "", phaseC: "" },
@@ -247,18 +247,19 @@ describe("deliverAdvancePrompt (shared advance-prompt helper)", () => {
 // ---------------------------------------------------------------------------
 
 describe("buildAdvancePrompt (single advance-prompt builder)", () => {
-  it("writer_phase_b → lang.prompts.promptWriterPhaseB(ws)", () => {
+  it("writer_phase_b → lang.prompts.promptWriterPhaseB(ws) + holdback notice", () => {
     const lang = makeMockLang();
     const state = makeState({ specPath: "spec.md" });
     const out = buildAdvancePrompt(ADVANCE_PROMPTS.WRITER_PHASE_B, state, lang);
     expect(lang.prompts.promptWriterPhaseB).toHaveBeenCalled();
-    expect(out).toBe("Phase B writer prompt");
+    expect(out).toBe("Phase B writer prompt\n\nHOLDBACK NOTICE");
   });
 
-  it("cleaner_phase_c → lang.prompts.promptCleanerPhaseC(ws)", () => {
+  it("cleaner_phase_c → lang.prompts.promptCleanerPhaseC(ws) + holdback notice", () => {
     const lang = makeMockLang();
     const out = buildAdvancePrompt(ADVANCE_PROMPTS.CLEANER_PHASE_C, makeState(), lang);
     expect(lang.prompts.promptCleanerPhaseC).toHaveBeenCalled();
+    expect(out).toBe("Phase C\n\nHOLDBACK NOTICE");
   });
 
   it("unknown key → returns the raw key verbatim (fallback, do not 'fix')", () => {
@@ -299,7 +300,7 @@ describe("applyAdvanceEffect (agent-settled applier) → deliverAdvancePrompt", 
     const result = applyAdvanceEffect(input as any);
     expect(result.applied).toBe(true);
     expect((input.pi as MockExtensionAPI).sentMessages).toHaveLength(1);
-    expect((input.pi as MockExtensionAPI).sentMessages[0].content).toBe("Phase B writer prompt");
+    expect((input.pi as MockExtensionAPI).sentMessages[0].content).toBe("Phase B writer prompt\n\nHOLDBACK NOTICE");
   });
 
   it("sends nothing when the advance effect has no prompt", () => {
@@ -338,7 +339,7 @@ describe("applyTransitionEffect (tool-call applier) → deliverAdvancePrompt", (
 
     expect(ctx.ui.setStatus).toHaveBeenCalledWith("loop", "Phase B — round 1");
     expect(pi.sentMessages).toHaveLength(1);
-    expect(pi.sentMessages[0].content).toBe("Phase B writer prompt");
+    expect(pi.sentMessages[0].content).toBe("Phase B writer prompt\n\nHOLDBACK NOTICE");
     expect(pi.sentMessages[0].options).toEqual({ deliverAs: "followUp" });
   });
 

@@ -2,17 +2,28 @@
 // The mechanical settle effect that folds the Tester's two-tier contract into
 // one visible contract. It rewrites the spec Inventory (promote non-conceded
 // [holdback] rows, drop conceded ones), removes the conceded files from disk,
-// and emits the fold status prompt. Runs before the loop reports done, so the
-// loop cannot report green with an un-promoted holdback tier.
+// merges the promoted files out of the holdback subdir (U3), and emits the
+// fold status prompt. Runs before the loop reports done, so the loop cannot
+// report green with an un-promoted holdback tier.
 //
-// Spec: internal/wire-holdback-test-contract.md. Row 5 (the fold).
+// Spec: internal/done-wire-holdback-test-contract.md. Row 5 (the fold) + U3
+// (physical merge tidiness).
 
-import { readFileSync, writeFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import {
+  readFileSync,
+  writeFileSync,
+  rmSync,
+  renameSync,
+  mkdirSync,
+  existsSync,
+} from "node:fs";
+import { join, dirname } from "node:path";
 import type { DisputeState } from "../../types";
+import type { LanguageConfig } from "../../languages";
+import { validateInventoryTags } from "../../spec-inventory";
 import {
   consolidate as pureConsolidate,
-  consolidateStatus,
+  planHoldbackMerge,
   type ConsolidateResult as FoldResult,
 } from "../../fold";
 
@@ -21,10 +32,16 @@ const HOLDBACK_ROW = /^- `([^`]+)`\s*\[holdback\]/;
 
 export interface ConsolidateInput {
   state: { specPath: string; dispute?: DisputeState };
-  ctx: { ui: { setStatus: (scope: string, status: string) => void }; cwd: string };
+  ctx: {
+    ui: {
+      notify: (message: string, level: string) => void;
+      setStatus: (scope: string, status: string) => void;
+    };
+    cwd: string;
+  };
   pi: unknown;
   debug: (msg: string) => void;
-  holdbackSubdir?: string;
+  lang: LanguageConfig;
   holdbackFiles?: Record<string, string>;
 }
 
@@ -55,22 +72,65 @@ function readHoldbackFiles(specText: string, cwd: string): Record<string, string
 }
 
 /**
+ * U3 physical merge: move each promoted file from the holdback subdir to its
+ * canonical location, then remove the subdir if the moves emptied it.
+ *   - A collision at the destination keeps the visible file and the holdback
+ *     copy stays in the subdir (never overwrite a visible-contract file).
+ *   - rmSync without { recursive } removes only an empty dir — a subdir that
+ *     still holds files (collision, or files outside the Inventory) is left
+ *     intact (the throw is caught).
+ * Returns true when the subdir was removed (files moved out AND it emptied);
+ * the status line reports the subdir as retained otherwise.
+ */
+function mergeHoldbackSubdir(
+  promotedFiles: string[],
+  subdir: string,
+  cwd: string,
+  debug: (msg: string) => void,
+): boolean {
+  let moved = false;
+  for (const { from, to } of planHoldbackMerge(promotedFiles, subdir)) {
+    const fromPath = join(cwd, from);
+    const toPath = join(cwd, to);
+    if (existsSync(toPath)) {
+      debug(`Merge: ${to} already exists — keeping the holdback copy at ${from}`);
+      continue;
+    }
+    mkdirSync(dirname(toPath), { recursive: true });
+    renameSync(fromPath, toPath);
+    moved = true;
+  }
+  if (!moved) return false;
+  try {
+    rmSync(join(cwd, subdir));
+    return true;
+  } catch {
+    debug(`Merge: ${subdir} still holds files — subdir retained`);
+    return false;
+  }
+}
+
+/**
  * Run the fold: read the spec, fold it, write the folded spec back, remove the
- * conceded files from disk, and emit the fold status prompt.
+ * conceded files from disk, merge the promoted files out of the holdback
+ * subdir, and emit the fold status prompt.
  */
 export function runConsolidation(input: ConsolidateInput): ConsolidateResult {
-  const { state, ctx, debug, holdbackSubdir, holdbackFiles } = input;
+  const { state, ctx, debug, lang, holdbackFiles } = input;
+  const subdir = lang.holdbackSubdir;
+  const cwd = ctx.cwd;
 
   const specText = readFileSync(state.specPath, "utf-8");
-  const files = holdbackFiles ?? readHoldbackFiles(specText, ctx.cwd);
+  const files = holdbackFiles ?? readHoldbackFiles(specText, cwd);
   const resolvedFailures = state.dispute?.resolvedFailures ?? [];
 
   const result: FoldResult = pureConsolidate({
     specText,
-    holdbackSubdir,
     holdbackFiles: files,
     resolvedFailures,
   });
+
+  let merged = false;
 
   // Only touch disk, status, and the debug trace when something actually
   // folded. A run with no holdback tier is a no-op: leave the visible contract,
@@ -83,14 +143,26 @@ export function runConsolidation(input: ConsolidateInput): ConsolidateResult {
     // Defensive drop: remove every conceded holdback file so a mis-specified
     // test can neither block the Phase C gate nor be enshrined in the contract.
     for (const file of result.droppedFiles) {
-      rmSync(file);
+      rmSync(join(cwd, file));
     }
 
-    ctx.ui.setStatus("loop", consolidateStatus(result.promoted, result.dropped, result.merged));
-    debug(`Fold: ${result.promoted} promoted, ${result.dropped} dropped`);
+    // U3: merge the promoted files out of the holdback subdir.
+    merged = mergeHoldbackSubdir(result.promotedFiles, subdir, cwd, debug);
+
+    ctx.ui.setStatus("loop", lang.prompts.promptConsolidationStatus(result.promoted, result.dropped, merged));
+    debug(`Fold: ${result.promoted} promoted, ${result.dropped} dropped${merged ? ", holdback subdir merged" : ""}`);
   }
 
-  return { promoted: result.promoted, dropped: result.dropped, merged: result.merged };
+  // A two-tier spec with untagged Inventory rows is unverifiable: the fold
+  // cannot tell which untagged files belong to the withheld tier. Flag it —
+  // the fold itself already did its best with the tagged rows.
+  const tagError = validateInventoryTags(specText);
+  if (tagError && /\[holdback\]/.test(specText)) {
+    ctx.ui.notify(tagError, "warning");
+    debug(`Fold: ${tagError}`);
+  }
+
+  return { promoted: result.promoted, dropped: result.dropped, merged };
 }
 
 /** Settle-effect entry point — the fold at settle. */

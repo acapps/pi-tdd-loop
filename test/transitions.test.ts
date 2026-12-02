@@ -2,6 +2,7 @@
 
 import { describe, it, expect } from "vitest";
 import * as T from "../src/transitions";
+import { RETRY_PROMPTS } from "../src/constants";
 import type { LoopState, GateResult } from "../src/types";
 
 // Spec 07 shims — the negotiate round markers (LoopState fields) and effect
@@ -186,6 +187,65 @@ describe("Phase A transitions (via computeTransition)", () => {
     expect(result.effect.type).toBe("escalated");
     expect(result.state.phase).toBe("escalated");
     expect(result.state.lastPhase).toBe("A");
+  });
+});
+
+// --- Phase A zero-test gate (ruleset-role-compliance R3, bug-phase-a-zero-test-prompt) ---
+// A Phase A gate with compile=true and newTestFiles=0 passed vacuously — the
+// Tester wrote no tests. The retry must name the ACTUAL finding (zero test
+// files), not a compile failure that did not occur (session 01a1c767: empty
+// error block, 3 misdiagnosed rounds, escalate).
+describe("Phase A zero-test gate (R3)", () => {
+  it("compile pass + zero new test files: retries with the zero-test prompt, not a compile-fail prompt", () => {
+    const state = makeState({ phase: "A", round: 1, maxA: 3 });
+    const result = T.computeTransition(state, makeGateResult({ compile: true, allPassed: true, newTestFiles: 0 }));
+
+    expect(result.effect.type).toBe("retry");
+    expect(result.state.phase).toBe("A");
+    expect(result.state.round).toBe(2);
+    if (result.effect.type === "retry") {
+      expect(result.effect.prompt).toBe(RETRY_PROMPTS.TESTER_ZERO_TEST_RETRY);
+      expect(result.effect.prompt).not.toBe(RETRY_PROMPTS.TESTER_COMPILE_RETRY);
+      expect(result.effect.notify).toBe("Gate failed. Retry 2/3.");
+    }
+  });
+
+  it("zero new test files at maxA: escalates to human", () => {
+    const state = makeState({ phase: "A", round: 3, maxA: 3 });
+    const result = T.computeTransition(state, makeGateResult({ compile: true, allPassed: true, newTestFiles: 0 }));
+
+    expect(result.effect.type).toBe("escalated");
+    expect(result.state.phase).toBe("escalated");
+    expect(result.state.lastPhase).toBe("A");
+    if (result.effect.type === "escalated") {
+      expect(result.effect.status).toBe("escalated (Phase A exhausted)");
+    }
+  });
+
+  it("compile pass + at least one new test file: advances to negotiate", () => {
+    const state = makeState({ phase: "A", round: 1 });
+    const result = T.computeTransition(state, makeGateResult({ compile: true, allPassed: true, newTestFiles: 2 }));
+
+    expect(result.effect.type).toBe("advance");
+    expect(result.state.phase).toBe("negotiate");
+  });
+
+  it("gate without a newTestFiles count (git unavailable): advances — a missing count is not zero", () => {
+    const state = makeState({ phase: "A", round: 1 });
+    const result = T.computeTransition(state, makeGateResult({ compile: true, allPassed: true }));
+
+    expect(result.effect.type).toBe("advance");
+    expect(result.state.phase).toBe("negotiate");
+  });
+
+  it("compile fail wins over the zero-test check (the compile-fail path names a real failure)", () => {
+    const state = makeState({ phase: "A", round: 1, maxA: 3 });
+    const result = T.computeTransition(state, makeGateResult({ compile: false, compileError: "type mismatch", newTestFiles: 0 }));
+
+    expect(result.effect.type).toBe("retry");
+    if (result.effect.type === "retry") {
+      expect(result.effect.prompt).toBe(RETRY_PROMPTS.TESTER_COMPILE_RETRY);
+    }
   });
 });
 

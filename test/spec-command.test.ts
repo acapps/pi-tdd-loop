@@ -164,7 +164,7 @@ describe("renderAuthorPrompt", () => {
     expect(out).toContain("Output file: internal/foo.md");
   });
 
-  it("contains all nine numbered rules in order", () => {
+  it("contains all ten numbered rules in order", () => {
     const out = renderAuthorPrompt(baseInput);
     const ruleMarkers = [
       "1. VERIFY, don't remember.",
@@ -176,6 +176,7 @@ describe("renderAuthorPrompt", () => {
       "7. PRESERVE QUIRKS.",
       "8. TYPE FACTS.",
       "9. LIVE-TOOLCHAIN TESTS.",
+      "10. TAG THE INVENTORY.",
     ];
     let last = -1;
     for (const marker of ruleMarkers) {
@@ -183,6 +184,12 @@ describe("renderAuthorPrompt", () => {
       expect(idx).toBeGreaterThan(last);
       last = idx;
     }
+  });
+
+  it("rule 10 pins the two-tier contract tags ([visible]/[holdback])", () => {
+    const out = renderAuthorPrompt(baseInput);
+    expect(out).toContain("[visible] or");
+    expect(out).toContain("[holdback]");
   });
 
   it("contains the closed template outline with all ten headings", () => {

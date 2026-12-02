@@ -1,7 +1,12 @@
 // --- TypeScript language config ---
 
 import type { LanguageConfig } from "./index";
-import { delimitUntrusted, UNTRUSTED_DATA_GUARD, promptTesterHoldback as gPromptTesterHoldback, promptWriterHoldbackNotice as gPromptWriterHoldbackNotice, promptConsolidationStatus as gPromptConsolidationStatus } from "../generic-prompts";
+import { delimitUntrusted, UNTRUSTED_DATA_GUARD, promptTesterHoldback as gPromptTesterHoldback, promptTesterHoldbackConcede as gPromptTesterHoldbackConcede, promptWriterHoldbackNotice as gPromptWriterHoldbackNotice, promptConsolidationStatus as gPromptConsolidationStatus } from "../generic-prompts";
+
+// Two-tier contract: the subdir of the canonical test tree that holds the
+// withheld (holdback) tier. The vitest default glob includes it, so the
+// normal gate runs it.
+const HOLDBACK_SUBDIR = "test/holdback";
 
 // Toolchain commands only — style policy (naming, line limits) is not a role
 // contract and must not be injected into prompts (no-style-policy-bloat).
@@ -20,7 +25,7 @@ const config: LanguageConfig = {
   key: "typescript",
   sourceFilePattern: "*.ts (non-test files)",
   testFilePattern: "*.test.ts",
-  holdbackSubdir: "test/holdback",
+  holdbackSubdir: HOLDBACK_SUBDIR,
   isTestFile: (path: string) => /\.test\.ts$/.test(path) || /\.spec\.ts$/.test(path),
   isPhaseAAllowed: (path: string) => /\.test\.ts$/.test(path) || /\.spec\.ts$/.test(path) || /\.ts$/.test(path) || /tsconfig(\.[^/]+)?\.json$/.test(path) || /package\.json$/.test(path) || /vitest\.config\.ts$/.test(path) || /jest\.config\.[^/]+$/.test(path) || /\.(eslintrc|prettierrc|biomerc)\.[^/]+$/.test(path),
 
@@ -41,7 +46,8 @@ Tests must:
 - Use Vitest describe/it blocks
 - Fail against the stubs until the Writer implements them
 
-Run the tests once to confirm they fail because of missing behavior, not because of compile errors. When all tests are written, stop producing tool calls.`,
+Run the tests once to confirm they fail because of missing behavior, not because of compile errors. When all tests are written, stop producing tool calls.
+${gPromptTesterHoldback(HOLDBACK_SUBDIR)}`,
 
     promptTesterPhaseARestart: (specPath: string, _buildTool: string, workspaceRoot?: string) =>
 `You are the TESTER. Write contract tests.
@@ -59,7 +65,8 @@ Tests must:
 - Use Vitest describe/it blocks
 - Fail against the stubs until the Writer implements them
 
-Run the tests once to confirm they fail because of missing behavior, not because of compile errors. When all tests are written, stop producing tool calls.`,
+Run the tests once to confirm they fail because of missing behavior, not because of compile errors. When all tests are written, stop producing tool calls.
+${gPromptTesterHoldback(HOLDBACK_SUBDIR)}`,
 
     promptTesterCompileRetry: (compileError: string) =>
 `Compilation failed. Fix the compilation errors.
@@ -146,7 +153,8 @@ When done, stop producing tool calls.`,
 
     promptTesterDisputeFix: (workspaceRoot?: string, claim?: string, specPath?: string) =>
 `Conceded dispute. Fix the test in *.test.ts to match the spec.
-${specPath ? `Spec: ${specPath}\n` : ""}${claim ? delimitUntrusted(claim, "DISPUTE CLAIM") + "\n" : ""}${ws(workspaceRoot)}Do not modify non-test TypeScript files. When done, stop producing tool calls.`,
+${specPath ? `Spec: ${specPath}\n` : ""}${claim ? delimitUntrusted(claim, "DISPUTE CLAIM") + "\n" : ""}${ws(workspaceRoot)}Do not modify non-test TypeScript files. When done, stop producing tool calls.
+${gPromptTesterHoldbackConcede(HOLDBACK_SUBDIR)}`,
 
     promptTesterHoldback: (holdbackSubdir: string) => gPromptTesterHoldback(holdbackSubdir),
 

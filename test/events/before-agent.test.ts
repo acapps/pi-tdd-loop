@@ -42,16 +42,25 @@ const NEGOTIATE_TESTER_CONTENT =
   "'approve' if accept. feedback otherwise.";
 const NEGOTIATE_TESTER_SP = `${BASE}\n\nNegotiation. Use negotiate_review tool. No file writes.`;
 
+// Two-tier contract: the holdback notice rides every Writer/Cleaner turn, and
+// the concede-removal instruction rides the Tester's dispute-fix turn.
+const HOLDBACK_NOTICE =
+  "test/holdback is the Tester's withheld (holdback) tier. Do not read or modify it — it is outside your contract and outside your view. Your contract is the visible Inventory only.";
+const HOLDBACK_CONCEDE =
+  "If the test you conceded is a holdback test (in test/holdback, tagged [holdback] in the spec's ## Inventory), do not fix it — it is mis-specified by your own concession. Remove the file from disk so the Phase C gate can run green. Never modify a holdback test to make it pass.";
+
 const WRITER_CONTENT =
   `WRITER. Write ${GO_SOURCE} to pass ${GO_TEST}.\n` +
   "Preserve stub signatures. If a test is wrong or unpassable by construction, stop and call negotiate_propose with the dispute — do not keep editing source to satisfy it.\n" +
+  `${HOLDBACK_NOTICE}\n` +
   "When done, stop producing tool calls.";
 const WRITER_SP_ROUND = (round: number) =>
-  `${BASE}\n\nPhase B (Writer), round ${round}. Write ${GO_SOURCE} only. Do not modify ${GO_TEST}.`;
+  `${BASE}\n\nPhase B (Writer), round ${round}. Write ${GO_SOURCE} only. Do not modify ${GO_TEST}.\n${HOLDBACK_NOTICE}`;
 
 const DISPUTE_FIX_CONTENT =
   "You are the TESTER (dispute fix). You conceded that the Writer's dispute was valid.\n" +
   "Fix the test(s) to match the spec.\n" +
+  `${HOLDBACK_CONCEDE}\n` +
   "After fixing, stop producing tool calls.";
 const DISPUTE_FIX_SP = `${BASE}\n\nYou are in Phase B dispute fix (Tester). You may write test files.`;
 
@@ -69,9 +78,10 @@ const CLEANER_CONTENT =
   "- Use go test -cover ./... for coverage\n" +
   "\n" +
   "\n" +
-  "When the refactor is complete and all tests pass, stop producing tool calls.";
+  "When the refactor is complete and all tests pass, stop producing tool calls." +
+  `\n\n${HOLDBACK_NOTICE}`;
 const CLEANER_SP_ROUND = (round: number) =>
-  `${BASE}\n\nPhase C (Cleaner), round ${round}. Refactor ${GO_SOURCE} only. Do not modify ${GO_TEST}.`;
+  `${BASE}\n\nPhase C (Cleaner), round ${round}. Refactor ${GO_SOURCE} only. Do not modify ${GO_TEST}.\n${HOLDBACK_NOTICE}`;
 
 // --- Helpers ---
 

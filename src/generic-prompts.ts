@@ -187,6 +187,16 @@ export function promptWriterHoldbackNotice(holdbackSubdir: string): string {
   return `${holdbackSubdir} is the Tester's withheld (holdback) tier. Do not read or modify it — it is outside your contract and outside your view. Your contract is the visible Inventory only.`;
 }
 
+// Concede-time removal (reveal-on-failure step 4): a holdback test the Tester
+// conceded is mis-specified by the Tester's own admission. The fix is
+// REMOVAL, not a fix — the file must be gone before Phase C, because the
+// Phase C gate excludes no dispute failures: a conceded test left on disk
+// would fail Phase C, the loop could never reach done, and the fold (which
+// runs at settle) would never drop it. Deadlock.
+export function promptTesterHoldbackConcede(holdbackSubdir: string): string {
+  return `If the test you conceded is a holdback test (in ${holdbackSubdir}, tagged [holdback] in the spec's ## Inventory), do not fix it — it is mis-specified by your own concession. Remove the file from disk so the Phase C gate can run green. Never modify a holdback test to make it pass.`;
+}
+
 export function promptConsolidationStatus(promoted: number, dropped: number, merged: boolean): string {
   return `Fold complete: ${promoted} holdback test(s) promoted to the visible contract, ${dropped} conceded test(s) dropped, ${merged ? "holdback subdir merged" : "holdback subdir retained"}.`;
 }

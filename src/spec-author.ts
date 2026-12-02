@@ -55,6 +55,10 @@ const RULES: string[] = [
   "9. LIVE-TOOLCHAIN TESTS. Any test that spawns a real tool must state fixture",
   "   buildability, tool-absence skip, sized timeout, and verdict field — and dry-run the",
   "   fixture's commands before submitting. (class M)",
+  "10. TAG THE INVENTORY. Every test file listed in the Inventory section is tagged",
+  "   [visible] or [holdback] (two-tier contract: the holdback tier is withheld from the",
+  "   Writer and folded into the visible contract at settle). Untagged rows make the",
+  "   holdback tier unverifiable.",
 ];
 
 export function renderAuthorPrompt(input: AuthorPromptInput): string {

@@ -166,7 +166,7 @@ export function deliverAdvancePrompt(
 
 export function applyDoneEffect(input: EffectInput): EffectResult {
   const state = input.state.current;
-  const { pi, ctx, debug } = input;
+  const { pi, ctx, debug, lang } = input;
   const effect = input.effect as DoneEffect;
 
   state.turnsThisPhase = 1;
@@ -189,7 +189,7 @@ export function applyDoneEffect(input: EffectInput): EffectResult {
   // "escalated" phase, notify, and send one prompt. reportDone is deliberately
   // skipped so no completion prompt is ever sent on a fold failure.
   try {
-    runConsolidation({ state, ctx, pi, debug });
+    runConsolidation({ state, ctx, pi, debug, lang });
   } catch (e) {
     debug(`Fold failed — escalating: ${e}`);
     // markDone (handlePhaseCTransition) already set lastPhase = "C" before this

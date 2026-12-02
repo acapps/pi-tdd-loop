@@ -237,7 +237,7 @@ function detectVaguePhrases(specText: string, unique: UniqueFinder): void {
 
 // 2. Subjective thresholds ("within N rounds", "on first attempt")
 const SUBJECTIVE_PATTERNS = [
-  /within\s*[\d\-]+\s*round/i,
+  /within\s*[\d\-]+\s*rounds?\b/i,
   /on first attempt/i,
   /should\s+always/i,
   /must\s+converge/i,

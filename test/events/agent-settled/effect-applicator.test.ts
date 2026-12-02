@@ -102,13 +102,18 @@ function makeMockLang(): any {
     sourceFilePattern: "*.go",
     testFilePattern: "*_test.go",
     isTestFile: (path: string) => path.endsWith("_test.go"),
+    holdbackSubdir: "test/holdback",
     prompts: {
       promptTesterCompileRetry: vi.fn((err: string) => `Compile error: ${err}`),
       promptTesterZeroTestRetry: vi.fn(() => "Zero test retry"),
       promptWriterPhaseB: vi.fn(() => "Phase B"),
       promptWriterPhaseBContinue: vi.fn((summary: string, count: number) => `Continue: ${count} failures\n${summary}`),
       promptCleanerRetry: vi.fn((summary: string, count: number) => `Cleaner retry: ${count} failures\n${summary}`),
-      promptCleanerPhaseC: vi.fn(() => "Phase C")}};
+      promptCleanerPhaseC: vi.fn(() => "Phase C"),
+      promptTesterHoldback: vi.fn(() => ""),
+      promptWriterHoldbackNotice: vi.fn(() => "HOLDBACK NOTICE"),
+      promptConsolidationStatus: vi.fn(() => ""),
+    }};
 }
 
 function makeInput(overrides: Partial<EffectInput> = {}): EffectInput {
@@ -575,7 +580,7 @@ describe("applyAdvanceEffect", () => {
     applyAdvanceEffect(input);
     expect(input.lang.prompts.promptCleanerPhaseC).toHaveBeenCalled();
     expect(piOf(input).sentMessages).toHaveLength(1);
-    expect(piOf(input).sentMessages[0].content).toBe("Phase C");
+    expect(piOf(input).sentMessages[0].content).toBe("Phase C\n\nHOLDBACK NOTICE");
   });
 
   it("handles advance without prompt (nothing sent)", () => {
@@ -785,7 +790,7 @@ describe("buildRetryPrompt (G1)", () => {
       lang as any,
       makeGateResult({ failures }));
     expect(lang.prompts.promptWriterPhaseBContinue).toHaveBeenCalledWith(formatFailures(failures), 2, undefined);
-    expect(out).toBe(`Continue: 2 failures\n${formatFailures(failures)}`);
+    expect(out).toBe(`Continue: 2 failures\n${formatFailures(failures)}\n\nHOLDBACK NOTICE`);
   });
 
   it("writer_dispute_fix_incomplete → promptWriterPhaseBContinue (same mapping)", () => {
@@ -796,7 +801,7 @@ describe("buildRetryPrompt (G1)", () => {
       lang as any,
       makeGateResult({ failures }));
     expect(lang.prompts.promptWriterPhaseBContinue).toHaveBeenCalledWith(formatFailures(failures), 1, undefined);
-    expect(out).toBe(`Continue: 1 failures\n${formatFailures(failures)}`);
+    expect(out).toBe(`Continue: 1 failures\n${formatFailures(failures)}\n\nHOLDBACK NOTICE`);
   });
 
   it("cleaner_retry → promptCleanerRetry(formatFailures(failures), failures.length) (single failure)", () => {
@@ -807,7 +812,7 @@ describe("buildRetryPrompt (G1)", () => {
       lang as any,
       makeGateResult({ failures }));
     expect(lang.prompts.promptCleanerRetry).toHaveBeenCalledWith(formatFailures(failures), 1, undefined);
-    expect(out).toBe(`Cleaner retry: 1 failures\n${formatFailures(failures)}`);
+    expect(out).toBe(`Cleaner retry: 1 failures\n${formatFailures(failures)}\n\nHOLDBACK NOTICE`);
   });
 
   it("unknown key → fallback 'Fix the issues and try again.' (no lang prompt called)", () => {
@@ -823,7 +828,7 @@ describe("buildRetryPrompt (G1)", () => {
     const lang = makeMockLang();
     const out = buildRetryPrompt(RETRY_PROMPTS.CLEANER_RETRY, lang as any, makeGateResult({ failures: [] }));
     expect(lang.prompts.promptCleanerRetry).toHaveBeenCalledWith("(unknown failures)", 0, undefined);
-    expect(out).toBe("Cleaner retry: 0 failures\n(unknown failures)");
+    expect(out).toBe("Cleaner retry: 0 failures\n(unknown failures)\n\nHOLDBACK NOTICE");
   });
 });
 
@@ -844,14 +849,14 @@ describe("buildAdvancePrompt (G1)", () => {
     const lang = makeMockLang();
     const out = buildAdvancePrompt(ADVANCE_PROMPTS.CLEANER_PHASE_C, makeState(), lang as any);
     expect(lang.prompts.promptCleanerPhaseC).toHaveBeenCalled();
-    expect(out).toBe("Phase C");
+    expect(out).toBe("Phase C\n\nHOLDBACK NOTICE");
   });
 
   it("writer_phase_b → lang.prompts.promptWriterPhaseB(ws)", () => {
     const lang = makeMockLang();
     const out = buildAdvancePrompt(ADVANCE_PROMPTS.WRITER_PHASE_B, makeState({ specPath: "spec.md" }), lang as any);
     expect(lang.prompts.promptWriterPhaseB).toHaveBeenCalled();
-    expect(out).toBe("Phase B");
+    expect(out).toBe("Phase B\n\nHOLDBACK NOTICE");
   });
 
   it("unknown key → returns the raw key verbatim (fallback, do not 'fix')", () => {

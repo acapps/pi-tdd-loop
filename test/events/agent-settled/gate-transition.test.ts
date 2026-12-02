@@ -56,6 +56,9 @@ vi.mock("../../../src/events/agent-settled/consolidate", () => ({
 const runGatesMock = vi.mocked(runGates);
 const checkScopeMock = vi.mocked(checkScope);
 const GO = getLanguageConfig("go");
+// Two-tier contract: the delivery layer appends the holdback notice to
+// every Writer/Cleaner prompt.
+const HOLD_NOTICE = GO.prompts.promptWriterHoldbackNotice(GO.holdbackSubdir);
 
 // --- Fixtures ---
 
@@ -334,7 +337,7 @@ describe("Phase B", () => {
     expect(result.state.round).toBe(2);
     expect(result.state.turnsThisPhase).toBe(1);
     expect(pi.sentMessages).toHaveLength(1);
-    expect(pi.sentMessages[0].content).toBe(GO.prompts.promptWriterPhaseBContinue(formatFailures(failures), 1));
+    expect(pi.sentMessages[0].content).toBe(GO.prompts.promptWriterPhaseBContinue(formatFailures(failures), 1) + "\n\n" + HOLD_NOTICE);
     expect(pi.sentMessages[0].options).toEqual({ deliverAs: "followUp" });
     expect(ctx.ui.setStatus).toHaveBeenCalledWith("loop", "Phase B — round 2");
     expect(ctx.ui.notify).toHaveBeenCalledWith("Gate failed. Retry 2/5.", "warning");
@@ -374,7 +377,7 @@ describe("Phase B", () => {
     expect(result.state.turnsThisPhase).toBe(1);
     expect(result.state.dispute?.status === "conceded").toBe(false);
     expect(pi.sentMessages).toHaveLength(1);
-    expect(pi.sentMessages[0].content).toBe(GO.prompts.promptCleanerPhaseC());
+    expect(pi.sentMessages[0].content).toBe(GO.prompts.promptCleanerPhaseC() + "\n\n" + HOLD_NOTICE);
     expect(pi.sentMessages[0].options).toEqual({ deliverAs: "followUp" });
     expect(ctx.ui.notify).toHaveBeenCalledWith("Phase passed. Advancing to Phase C.", "info");
     expect(ctx.ui.setStatus).toHaveBeenCalledWith("loop", "Phase C — round 1");
@@ -391,7 +394,7 @@ describe("Phase B", () => {
     expect(result.state.turnsThisPhase).toBe(1);
     expect(result.state.dispute?.status).toBe("none"); // dispute cleared by handleDisputeFixIncomplete
     expect(pi.sentMessages).toHaveLength(1);
-    expect(pi.sentMessages[0].content).toBe(GO.prompts.promptWriterPhaseBContinue("  - TestAdd\nx", 1));
+    expect(pi.sentMessages[0].content).toBe(GO.prompts.promptWriterPhaseBContinue("  - TestAdd\nx", 1) + "\n\n" + HOLD_NOTICE);
     expect(pi.sentMessages[0].options).toEqual({ deliverAs: "followUp" });
     expect(ctx.ui.setStatus).toHaveBeenCalledWith("loop", "Phase B — round 2");
     expect(ctx.ui.notify).toHaveBeenCalledWith("Gate failed. Retry 2/5.", "warning");
@@ -408,7 +411,7 @@ describe("Phase B", () => {
     expect(result.state.dispute?.status === "conceded").toBe(false);
     expect(result.state.round).toBe(2);
     expect(pi.sentMessages).toHaveLength(1);
-    expect(pi.sentMessages[0].content).toBe(GO.prompts.promptWriterPhaseBContinue(formatFailures(failures), 1));
+    expect(pi.sentMessages[0].content).toBe(GO.prompts.promptWriterPhaseBContinue(formatFailures(failures), 1) + "\n\n" + HOLD_NOTICE);
     expect(ctx.ui.setStatus).toHaveBeenCalledWith("loop", "Phase B — round 2");
     expect(ctx.ui.notify).toHaveBeenCalledWith("Gate failed. Retry 2/5.", "warning");
   });
@@ -561,7 +564,7 @@ describe("Phase C", () => {
     expect(result.state.round).toBe(2);
     expect(result.state.turnsThisPhase).toBe(1);
     expect(pi.sentMessages).toHaveLength(1);
-    expect(pi.sentMessages[0].content).toBe(GO.prompts.promptCleanerRetry(formatFailures(failures), 1));
+    expect(pi.sentMessages[0].content).toBe(GO.prompts.promptCleanerRetry(formatFailures(failures), 1) + "\n\n" + HOLD_NOTICE);
     expect(pi.sentMessages[0].options).toEqual({ deliverAs: "followUp" });
     expect(ctx.ui.setStatus).toHaveBeenCalledWith("loop", "Phase C — round 2");
     expect(ctx.ui.notify).toHaveBeenCalledWith("Gate failed. Retry 2/3.", "warning");

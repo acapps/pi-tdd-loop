@@ -1,7 +1,12 @@
 // --- Java language config ---
 
 import type { LanguageConfig } from "./index";
-import { delimitUntrusted, UNTRUSTED_DATA_GUARD, promptTesterHoldback as gPromptTesterHoldback, promptWriterHoldbackNotice as gPromptWriterHoldbackNotice, promptConsolidationStatus as gPromptConsolidationStatus } from "../generic-prompts";
+import { delimitUntrusted, UNTRUSTED_DATA_GUARD, promptTesterHoldback as gPromptTesterHoldback, promptTesterHoldbackConcede as gPromptTesterHoldbackConcede, promptWriterHoldbackNotice as gPromptWriterHoldbackNotice, promptConsolidationStatus as gPromptConsolidationStatus } from "../generic-prompts";
+
+// Two-tier contract: the subdir of the canonical test tree that holds the
+// withheld (holdback) tier. Must live INSIDE the mvn test root — an external
+// dir is never executed by `mvn test` (silent green, the worst failure mode).
+const HOLDBACK_SUBDIR = "src/test/java/holdback";
 
 // Toolchain commands only — style policy (naming, line limits) is not a role
 // contract and must not be injected into prompts (no-style-policy-bloat).
@@ -20,7 +25,7 @@ const config: LanguageConfig = {
   key: "java",
   sourceFilePattern: "*.java (non-test files)",
   testFilePattern: "*Test.java",
-  holdbackSubdir: "src/test/java/holdback",
+  holdbackSubdir: HOLDBACK_SUBDIR,
   isTestFile: (path: string) => /\b\w+Test\.java$/.test(path),
   isPhaseAAllowed: (path: string) => /\b\w+Test\.java$/.test(path) || /\b\w+\.java$/.test(path) || /pom\.xml$/.test(path) || /build\.(gradle|gradle\.kts)$/.test(path),
 
@@ -43,7 +48,8 @@ Tests must:
 - Fail against the stubs until the Writer implements them
 
 Build tool: ${buildTool}. Config file: ${buildTool === "gradle" ? "build.gradle" : "pom.xml"}.
-Run the tests once to confirm they fail because of missing behavior, not because of compile errors. When all tests are written, stop producing tool calls.`,
+Run the tests once to confirm they fail because of missing behavior, not because of compile errors. When all tests are written, stop producing tool calls.
+${gPromptTesterHoldback(HOLDBACK_SUBDIR)}`,
 
     promptTesterPhaseARestart: (specPath: string, buildTool: string, workspaceRoot?: string) =>
 `You are the TESTER. Write contract tests.
@@ -63,7 +69,8 @@ Tests must:
 - Fail against the stubs until the Writer implements them
 
 Build tool: ${buildTool}. Config file: ${buildTool === "gradle" ? "build.gradle" : "pom.xml"}.
-Run the tests once to confirm they fail because of missing behavior, not because of compile errors. When all tests are written, stop producing tool calls.`,
+Run the tests once to confirm they fail because of missing behavior, not because of compile errors. When all tests are written, stop producing tool calls.
+${gPromptTesterHoldback(HOLDBACK_SUBDIR)}`,
 
     promptTesterCompileRetry: (compileError: string) =>
 `Compilation failed. Fix the compilation errors.
@@ -150,7 +157,8 @@ When done, stop producing tool calls.`,
 
     promptTesterDisputeFix: (workspaceRoot?: string, claim?: string, specPath?: string) =>
 `Conceded dispute. Fix the test in *Test.java to match the spec.
-${specPath ? `Spec: ${specPath}\n` : ""}${claim ? delimitUntrusted(claim, "DISPUTE CLAIM") + "\n" : ""}${ws(workspaceRoot)}Do not modify non-test Java files. When done, stop producing tool calls.`,
+${specPath ? `Spec: ${specPath}\n` : ""}${claim ? delimitUntrusted(claim, "DISPUTE CLAIM") + "\n" : ""}${ws(workspaceRoot)}Do not modify non-test Java files. When done, stop producing tool calls.
+${gPromptTesterHoldbackConcede(HOLDBACK_SUBDIR)}`,
 
     promptTesterHoldback: (holdbackSubdir: string) => gPromptTesterHoldback(holdbackSubdir),
 

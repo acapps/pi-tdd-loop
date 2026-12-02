@@ -82,6 +82,12 @@ The assertion lives with the code that performs the behavior.
 
 ## Inventory            (closed lists — count the items, name the last,
                         or state the grep that proves completeness)
+- Two-tier contract tags: every test file listed is tagged `[visible]`
+  (the Writer's contract) or `[holdback]` (withheld from the Writer: written
+  to the language's holdback subdir, run by the normal gate, folded into the
+  visible contract at settle). Untagged rows make the holdback tier
+  unverifiable — the Author tags every row
+  (internal/done-wire-holdback-test-contract.md).
 - Files: every function/type and where it goes, INCLUDING dead code
   (with caller-count evidence for each deletion)
 - Imports: every import line in every touched file — added / rewritten /

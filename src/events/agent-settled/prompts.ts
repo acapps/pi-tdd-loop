@@ -28,9 +28,11 @@ export function buildRetryPrompt(
       return lang.prompts.promptTesterZeroTestRetry();
     case RETRY_PROMPTS.WRITER_PHASE_B_RETRY:
     case RETRY_PROMPTS.WRITER_DISPUTE_FIX_INCOMPLETE:
-      return lang.prompts.promptWriterPhaseBContinue(summary, count, ws);
+      // Two-tier contract: the stand-in holdback notice rides every Writer
+      // round (row 4: the notice applies to any round).
+      return lang.prompts.promptWriterPhaseBContinue(summary, count, ws) + "\n\n" + lang.prompts.promptWriterHoldbackNotice(lang.holdbackSubdir);
     case RETRY_PROMPTS.CLEANER_RETRY:
-      return lang.prompts.promptCleanerRetry(summary, count, ws);
+      return lang.prompts.promptCleanerRetry(summary, count, ws) + "\n\n" + lang.prompts.promptWriterHoldbackNotice(lang.holdbackSubdir);
     default:
       return "Fix the issues and try again.";
   }
@@ -58,11 +60,12 @@ export function buildAdvancePrompt(
       // fix-negotiated-resolution-dropped: carry the agreed resolution into
       // the Phase B prompt with boundary language so the Writer knows what
       // was agreed and what it can/can't do.
-      if (!state.negotiateResolution) return base;
-      return base + RESOLUTION_BLOCK(state.negotiateResolution);
+      const withResolution = state.negotiateResolution ? base + RESOLUTION_BLOCK(state.negotiateResolution) : base;
+      // Two-tier contract: the Writer meets the holdback notice at entry.
+      return withResolution + "\n\n" + lang.prompts.promptWriterHoldbackNotice(lang.holdbackSubdir);
     }
     case ADVANCE_PROMPTS.CLEANER_PHASE_C:
-      return lang.prompts.promptCleanerPhaseC(ws);
+      return lang.prompts.promptCleanerPhaseC(ws) + "\n\n" + lang.prompts.promptWriterHoldbackNotice(lang.holdbackSubdir);
     default:
       return promptType;
   }

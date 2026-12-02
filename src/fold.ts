@@ -10,9 +10,9 @@
 //   - The conceded test is mapped to its defining file by test+subtest against
 //     the holdback file contents.
 //
-// U3 (optional, deferred): canonicalHoldbackTarget / moveHoldbackFile compute
-// the canonical test-tree location and report the file move. The physical move
-// itself is an fs-level effect (see events/agent-settled/consolidate.ts).
+// U3: canonicalHoldbackTarget / planHoldbackMerge compute the canonical
+// test-tree location and the move plan. The physical move itself is an
+// fs-level effect (see events/agent-settled/consolidate.ts).
 
 import type { FailingTest } from "./types";
 import { INVENTORY_ROW } from "./spec-inventory";
@@ -25,7 +25,6 @@ export interface PromoteResult {
 
 export interface ConsolidateOptions {
   specText: string;
-  holdbackSubdir?: string;
   holdbackFiles?: Record<string, string>;
   resolvedFailures?: FailingTest[];
 }
@@ -36,22 +35,6 @@ export interface ConsolidateResult {
   dropped: number;
   promotedFiles: string[];
   droppedFiles: string[];
-  /** Whether the optional U3 physical merge (holdback subdir → canonical) ran. */
-  merged: boolean;
-}
-
-export interface MoveOptions {
-  cwd: string;
-  file: string;
-  subdir: string;
-  target: string;
-}
-
-export interface MoveResult {
-  from: string;
-  to: string | null;
-  /** True when the file move was performed (the move target is valid). */
-  moved: boolean;
 }
 
 /**
@@ -159,17 +142,7 @@ export function consolidate(opts: ConsolidateOptions): ConsolidateResult {
     dropped,
     promotedFiles,
     droppedFiles,
-    merged: false,
   };
-}
-
-/** Render the settle fold summary for promptConsolidationStatus. */
-export function consolidateStatus(promoted: number, dropped: number, merged: boolean): string {
-  return (
-    `Contract folded: ${promoted} holdback test(s) promoted to the visible contract, ` +
-    `${dropped} conceded test(s) dropped, ` +
-    `${merged ? "holdback subdir merged" : "holdback subdir retained"}.`
-  );
 }
 
 /**
@@ -185,12 +158,20 @@ export function canonicalHoldbackTarget(file: string, subdir: string): string {
   return parts[parts.length - 1] || file;
 }
 
+export interface HoldbackMove {
+  from: string;
+  to: string;
+}
+
 /**
- * Report the move of a holdback file to its canonical location. Pure: it
- * computes the move result without touching the filesystem (the fs-level move
- * and empty-subdir removal live in the settle effect). `moved` is true when the
- * move target is valid.
+ * U3 merge plan: one move per promoted file that lives under the holdback
+ * subdir, from the holdback path to its canonical location. Files outside the
+ * subdir have no holdback origin — no move. Pure: the fs-level move (and the
+ * empty-subdir removal) live in the settle effect.
  */
-export function moveHoldbackFile(opts: MoveOptions): MoveResult {
-  return { from: opts.file, to: opts.target, moved: true };
+export function planHoldbackMerge(promotedFiles: string[], subdir: string): HoldbackMove[] {
+  if (!subdir) return [];
+  return promotedFiles
+    .filter((f) => f.startsWith(subdir + "/"))
+    .map((f) => ({ from: f, to: canonicalHoldbackTarget(f, subdir) }));
 }

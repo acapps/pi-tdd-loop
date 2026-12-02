@@ -54,3 +54,32 @@ describe("promptConsolidationStatus", () => {
     }
   });
 });
+
+// U1 wiring: the holdback prompts are not just declared — they are part of the
+// RENDERED prompts the agents actually receive (spec AC: "grep the rendered
+// prompt fixtures").
+describe("rendered prompt wiring", () => {
+  it("the Phase A Tester prompt (entry + restart) instructs writing the holdback tier into the subdir", () => {
+    for (const key of ["go", "typescript", "java"] as const) {
+      const cfg = getLanguageConfig(key);
+      const entry = cfg.prompts.promptTesterPhaseA("spec.md", cfg.key);
+      const restart = cfg.prompts.promptTesterPhaseARestart("spec.md", cfg.key);
+      for (const s of [entry, restart]) {
+        expect(s).toContain(cfg.holdbackSubdir);
+        expect(s.toLowerCase()).toContain("holdback");
+      }
+    }
+  });
+
+  it("the Tester dispute-fix prompt carries the concede-removal instruction (Finding #7 deadlock fix)", () => {
+    for (const key of ["go", "typescript", "java"] as const) {
+      const cfg = getLanguageConfig(key);
+      const s = cfg.prompts.promptTesterDisputeFix(".");
+      expect(s).toContain(cfg.holdbackSubdir);
+      // The conceded holdback test is REMOVED, not fixed — the Phase C gate
+      // excludes no dispute failures, so a conceded test left on disk would
+      // deadlock the loop.
+      expect(s).toMatch(/remove the file/i);
+    }
+  });
+});

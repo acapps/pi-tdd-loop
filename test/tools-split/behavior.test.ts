@@ -276,9 +276,11 @@ describe("policy matrix — propose", () => {
     expect(logs[0].data.round).toBe(3);
     expect(logs[0].data.text).toBe("approve");
 
-    // The Writer receives the Phase B advance prompt.
+    // The Writer receives the Phase B advance prompt + the holdback notice
+    // (the delivery layer appends it to every Writer/Cleaner prompt).
     const lang = getLanguageConfig("go");
-    const expectedPrompt = lang.prompts.promptWriterPhaseB(".");
+    const expectedPrompt =
+      lang.prompts.promptWriterPhaseB(".") + "\n\n" + lang.prompts.promptWriterHoldbackNotice(lang.holdbackSubdir);
     expect(sentPrompts(pi)).toContain(expectedPrompt);
 
     // Persisted with the corrected lastPhase="A" as the FINAL entry.

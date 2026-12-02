@@ -12,9 +12,9 @@ import {
   promoteHoldback,
   dropConceded,
   consolidate,
-  consolidateStatus,
   canonicalHoldbackTarget,
-  moveHoldbackFile,
+  planHoldbackMerge,
+  fileForConcededTest,
 } from "../src/fold";
 
 // A spec Inventory with two holdback rows.
@@ -70,7 +70,6 @@ describe("consolidate (promote + drop + test→file mapping)", () => {
   it("promotes the non-conceded file and drops the conceded one", () => {
     const result = consolidate({
       specText: SPEC_WITH_HOLDBACK,
-      holdbackSubdir: "test/holdback",
       holdbackFiles: HOLDBACK_FILES,
       resolvedFailures: [{ test: "strings", subtest: "reverses", output: "expected 1" }],
     });
@@ -98,7 +97,6 @@ describe("consolidate (promote + drop + test→file mapping)", () => {
         "- `test/holdback/b.test.ts` [holdback]",
         "",
       ].join("\n"),
-      holdbackSubdir: "test/holdback",
       holdbackFiles: files,
       resolvedFailures: [{ test: "suite", subtest: "edge", output: "boom" }],
     });
@@ -109,14 +107,12 @@ describe("consolidate (promote + drop + test→file mapping)", () => {
   it("is idempotent: a second run over the folded spec folds nothing", () => {
     const first = consolidate({
       specText: SPEC_WITH_HOLDBACK,
-      holdbackSubdir: "test/holdback",
       holdbackFiles: HOLDBACK_FILES,
       resolvedFailures: [{ test: "strings", subtest: "reverses", output: "x" }],
     });
     expect(first.promoted).toBeGreaterThan(0);
     const second = consolidate({
       specText: first.specText,
-      holdbackSubdir: "test/holdback",
       holdbackFiles: HOLDBACK_FILES,
       resolvedFailures: [],
     });
@@ -127,7 +123,6 @@ describe("consolidate (promote + drop + test→file mapping)", () => {
   it("promotes a single holdback file when nothing is conceded", () => {
     const result = consolidate({
       specText: "## Inventory\n- `test/holdback/only.test.ts` [holdback]\n",
-      holdbackSubdir: "test/holdback",
       holdbackFiles: { "test/holdback/only.test.ts": 'describe("x", () => { it("y", () => {}); });' },
       resolvedFailures: [],
     });
@@ -140,7 +135,6 @@ describe("consolidate (promote + drop + test→file mapping)", () => {
   it("is a no-op on empty inputs", () => {
     const result = consolidate({
       specText: "",
-      holdbackSubdir: "test/holdback",
       holdbackFiles: {},
       resolvedFailures: [],
     });
@@ -148,14 +142,6 @@ describe("consolidate (promote + drop + test→file mapping)", () => {
     expect(result.dropped).toBe(0);
     expect(result.promotedFiles).toEqual([]);
     expect(result.droppedFiles).toEqual([]);
-  });
-});
-
-describe("consolidateStatus", () => {
-  it("renders what folded", () => {
-    const s = consolidateStatus(1, 1, false);
-    expect(s).toContain("1");
-    expect(s).toContain("fold");
   });
 });
 
@@ -168,26 +154,111 @@ describe("U3 — canonicalHoldbackTarget", () => {
   });
 });
 
-describe("U3 — moveHoldbackFile", () => {
-  it("moves the file out and reports the move", () => {
-    const res = moveHoldbackFile({
-      cwd: "/repo",
-      file: "test/holdback/string.test.ts",
-      subdir: "test/holdback",
-      target: "test/string.test.ts",
+describe("consolidate — mapping edges", () => {
+  it("promotes (not drops) a holdback file when no recorded failure maps to it", () => {
+    const result = consolidate({
+      specText: SPEC_WITH_HOLDBACK,
+      holdbackFiles: HOLDBACK_FILES,
+      // "nope" appears in neither holdback file → nothing is conceded.
+      resolvedFailures: [{ test: "adds", subtest: "nope", output: "" }],
     });
-    expect(res.moved).toBe(true);
-    expect(res.to).toBe("test/string.test.ts");
+    expect(result.dropped).toBe(0);
+    expect(result.promoted).toBe(2);
+    expect(result.droppedFiles).toEqual([]);
+    expect(result.specText).not.toContain("[holdback]");
   });
 
-  it("leaves a non-empty subdir intact", () => {
-    // A non-empty subdir must not be deleted; the move of one file still reports.
-    const res = moveHoldbackFile({
-      cwd: "/repo",
-      file: "test/holdback/a.test.ts",
-      subdir: "test/holdback",
-      target: "test/a.test.ts",
+  it("maps an empty-subtest failure to the file whose contents contain the test", () => {
+    const result = consolidate({
+      specText: SPEC_WITH_HOLDBACK,
+      holdbackFiles: HOLDBACK_FILES,
+      resolvedFailures: [{ test: "adds", subtest: "", output: "" }],
     });
-    expect(res.moved).toBe(true);
+    expect(result.dropped).toBe(1);
+    expect(result.droppedFiles).toEqual(["test/holdback/math.test.ts"]);
+    expect(result.promoted).toBe(1);
+  });
+
+  it("returns null from fileForConcededTest when no file content matches", () => {
+    expect(fileForConcededTest("adds", "nope", HOLDBACK_FILES)).toBeNull();
+  });
+
+  it("resolves the test to the first matching file when several files mention both names", () => {
+    const spec = [
+      "## Inventory",
+      "- `test/holdback/first.test.ts` [holdback]",
+      "- `test/holdback/second.test.ts` [holdback]",
+      "",
+    ].join("\n");
+    const files = {
+      "test/holdback/first.test.ts": 'it("adds", () => { edge(); });',
+      "test/holdback/second.test.ts": 'it("adds", () => { edge(); });',
+    };
+    const result = consolidate({
+      specText: spec,
+      holdbackFiles: files,
+      resolvedFailures: [{ test: "adds", subtest: "edge", output: "" }],
+    });
+    expect(result.droppedFiles).toEqual(["test/holdback/first.test.ts"]);
+    expect(result.promoted).toBe(1);
+  });
+
+  it("leaves [visible] and untagged rows untouched", () => {
+    const spec = "## Inventory\n- `a.test.ts` [visible]\n- `b.test.ts`\n- `test/holdback/c.test.ts` [holdback]\n";
+    const result = consolidate({ specText: spec });
+    expect(result.specText).toContain("- `a.test.ts` [visible]");
+    expect(result.specText).toContain("- `b.test.ts`");
+    expect(result.specText).toContain("- `test/holdback/c.test.ts` [visible]");
+    expect(result.promoted).toBe(1);
+    expect(result.dropped).toBe(0);
+  });
+});
+
+describe("canonicalHoldbackTarget — fallbacks", () => {
+  it("strips the holdback subdir prefix", () => {
+    expect(canonicalHoldbackTarget("test/holdback/math.test.ts", "test/holdback")).toBe("math.test.ts");
+  });
+
+  it("falls back to the basename when the file is not under the subdir", () => {
+    expect(canonicalHoldbackTarget("test/math.test.ts", "test/holdback")).toBe("math.test.ts");
+  });
+
+  it("returns the file itself when it has no directory", () => {
+    expect(canonicalHoldbackTarget("math.test.ts", "test/holdback")).toBe("math.test.ts");
+  });
+
+  it("falls back to the basename when the subdir is empty", () => {
+    expect(canonicalHoldbackTarget("test/math.test.ts", "")).toBe("math.test.ts");
+  });
+});
+
+describe("U3 — planHoldbackMerge", () => {
+  it("plans one move per promoted file under the subdir, to its canonical location", () => {
+    const plan = planHoldbackMerge(
+      ["test/holdback/math.test.ts", "test/holdback/string.test.ts"],
+      "test/holdback",
+    );
+    expect(plan).toEqual([
+      { from: "test/holdback/math.test.ts", to: "math.test.ts" },
+      { from: "test/holdback/string.test.ts", to: "string.test.ts" },
+    ]);
+  });
+
+  it("skips files outside the subdir (no holdback origin — no move), including a prefixed sibling dir", () => {
+    // "test/holdback-extra" starts with "test/holdback" — the boundary must be
+    // the directory separator, not a raw prefix.
+    const plan = planHoldbackMerge(
+      ["test/math.test.ts", "test/holdback-extra/x.test.ts", "test/holdback/a.test.ts"],
+      "test/holdback",
+    );
+    expect(plan).toEqual([{ from: "test/holdback/a.test.ts", to: "a.test.ts" }]);
+  });
+
+  it("plans nothing with an empty subdir", () => {
+    expect(planHoldbackMerge(["test/holdback/a.test.ts"], "")).toEqual([]);
+  });
+
+  it("plans nothing when nothing was promoted", () => {
+    expect(planHoldbackMerge([], "test/holdback")).toEqual([]);
   });
 });

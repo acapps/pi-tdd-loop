@@ -18,7 +18,7 @@ import { getWorkspaceRoot } from "../types";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { DebugFn } from "./index";
 import { getLanguageConfig } from "../languages";
-import { LOCATION_ANCHOR_RULE } from "../generic-prompts";
+import { LOCATION_ANCHOR_RULE, promptTesterHoldbackConcede, promptWriterHoldbackNotice } from "../generic-prompts";
 import { commit } from "../commit";
 
 // --- Types ---
@@ -214,7 +214,7 @@ function buildWriterPrompt(
   systemPrompt: string,
 ): BeforeAgentHandlerOutput {
   if (state.dispute?.status === "conceded" && state.dispute?.filer === "writer") {
-    return buildDisputeFixPrompt(state, pi, debug, systemPrompt);
+    return buildDisputeFixPrompt(lang, state, pi, debug, systemPrompt);
   }
   if (state.dispute?.status === "in-review" && state.dispute?.filer === "writer") {
     return buildDisputeReviewPrompt(lang, systemPrompt);
@@ -233,13 +233,17 @@ function buildWriterNormalPrompt(
   state: LoopState,
   systemPrompt: string,
 ): BeforeAgentHandlerOutput {
+  // Two-tier contract (row 4): the holdback notice rides every Writer turn —
+  // "any round" — not just the phase-entry prompt.
+  const holdbackNotice = promptWriterHoldbackNotice(lang.holdbackSubdir);
   return {
     message: buildContextMessage(
       `WRITER. Write ${lang.sourceFilePattern} to pass ${lang.testFilePattern}.\n` +
       `Preserve stub signatures. If a test is wrong or unpassable by construction, stop and call negotiate_propose with the dispute — do not keep editing source to satisfy it.\n` +
+      `${holdbackNotice}\n` +
       "When done, stop producing tool calls.",
     ),
-    systemPrompt: `${systemPrompt}\n\nPhase B (Writer), round ${state.round}. Write ${lang.sourceFilePattern} only. Do not modify ${lang.testFilePattern}.`,
+    systemPrompt: `${systemPrompt}\n\nPhase B (Writer), round ${state.round}. Write ${lang.sourceFilePattern} only. Do not modify ${lang.testFilePattern}.\n${holdbackNotice}`,
   };
 }
 
@@ -277,6 +281,7 @@ function buildWriterConcedeFixPrompt(
 }
 
 function buildDisputeFixPrompt(
+  lang: LangConfig,
   state: LoopState,
   pi: ExtensionAPI,
   debug: DebugFn,
@@ -291,6 +296,7 @@ function buildDisputeFixPrompt(
     message: buildContextMessage(
       "You are the TESTER (dispute fix). You conceded that the Writer's dispute was valid.\n" +
       "Fix the test(s) to match the spec.\n" +
+      promptTesterHoldbackConcede(lang.holdbackSubdir) + "\n" +
       "After fixing, stop producing tool calls.",
     ),
     systemPrompt: `${systemPrompt}\n\nYou are in Phase B dispute fix (Tester). You may write test files.`,
@@ -309,12 +315,14 @@ function buildCleanerPrompt(
   // points. Round stays in the systemPrompt only.
   const ws = getWorkspaceRoot(state.specPath);
   const prompt = lang.prompts.promptCleanerPhaseC(ws);
+  // Two-tier contract (row 4): the holdback notice rides every Cleaner turn.
+  const holdbackNotice = promptWriterHoldbackNotice(lang.holdbackSubdir);
   return {
     message: buildContextMessage(
       `CLEANER. Refactor for readability without changing behavior:\n` +
       `You may only write ${lang.sourceFilePattern}. Do not modify ${lang.testFilePattern}. All tests must pass.\n\n` +
-      prompt,
+      prompt + "\n\n" + holdbackNotice,
     ),
-    systemPrompt: `${systemPrompt}\n\nPhase C (Cleaner), round ${state.round}. Refactor ${lang.sourceFilePattern} only. Do not modify ${lang.testFilePattern}.`,
+    systemPrompt: `${systemPrompt}\n\nPhase C (Cleaner), round ${state.round}. Refactor ${lang.sourceFilePattern} only. Do not modify ${lang.testFilePattern}.\n${holdbackNotice}`,
   };
 }

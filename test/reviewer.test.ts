@@ -830,3 +830,148 @@ describe("readSpec", () => {
     }
   });
 });
+
+// ================================================================
+// analyzeSpec — subjective thresholds (detector 2)
+// ================================================================
+
+describe("analyzeSpec — subjective thresholds", () => {
+  const titles = (spec: string): string[] => analyzeSpec(spec).findings.map(f => f.title);
+
+  it("flags 'within N rounds' with the full word", () => {
+    expect(titles("# API\n\nDone within 5 rounds.")).toContain('Subjective threshold: "within 5 rounds"');
+  });
+
+  it("flags 'on first attempt'", () => {
+    expect(titles("# API\n\nShould pass on first attempt.")).toContain('Subjective threshold: "on first attempt"');
+  });
+
+  it("flags 'should always' and 'must converge'", () => {
+    const found = titles("# API\n\nRetries should always succeed and must converge.");
+    expect(found).toContain('Subjective threshold: "should always"');
+    expect(found).toContain('Subjective threshold: "must converge"');
+  });
+
+  it("does not flag a spec without subjective thresholds", () => {
+    expect(titles("# API\n\nAdd(a int, b int) int — returns the sum. Unit tests cover overflow.")
+      ).not.toContain(expect.stringContaining("Subjective threshold"));
+  });
+});
+
+// ================================================================
+// analyzeSpec — conflicting statements (detector 4)
+// ================================================================
+
+describe("analyzeSpec — conflicting statements", () => {
+  it("flags the same concept given two different values", () => {
+    const result = analyzeSpec("# API\n\ndirectory: `specs/alpha`\npath: `specs/beta`");
+    const f = result.findings.find(f => f.category === "Example-prose conflict");
+    expect(f?.title).toBe("Conflicting directory: specs/alpha vs specs/beta");
+    expect(f?.interpretations).toHaveLength(2); // one per conflicting value
+  });
+
+  it("does not flag a concept stated with a single value", () => {
+    const result = analyzeSpec("# API\n\ndirectory: `specs/alpha`\nlocation: `specs/alpha`");
+    expect(result.findings.find(f => f.category === "Example-prose conflict")).toBeUndefined();
+  });
+
+  it("flags conflicting types", () => {
+    const result = analyzeSpec("# API\n\ninterface `User`\ntype `Admin`");
+    expect(result.findings.find(f => f.category === "Example-prose conflict")?.title)
+      .toBe("Conflicting type: User vs Admin");
+  });
+
+  it("flags conflicting formats", () => {
+    const result = analyzeSpec("# API\n\nformat: `json`\nstorage: `msgpack`");
+    expect(result.findings.find(f => f.category === "Example-prose conflict")?.title)
+      .toBe("Conflicting format: json vs msgpack");
+  });
+});
+
+// ================================================================
+// analyzeSpec — S3 declaration gate: which signatures are functions
+// ================================================================
+
+describe("analyzeSpec — function declaration gate", () => {
+  it("ignores a signature-shaped phrase in prose (no heading, no backticks)", () => {
+    const result = analyzeSpec("# API\n\nThe Pipeline(input string) result step transforms the stage output.");
+    expect(result.findings.filter(f => f.category === "Edge case missing" && f.title.includes("Pipeline"))).toHaveLength(0);
+  });
+
+  it("detects an inline backtick signature and reads the rest of the line as its description", () => {
+    const spec = "# API\n\n- `Parse(s string) string` — parses UTF-8 text into a value.";
+    const result = analyzeSpec(spec);
+    expect(result.findings.some(f => f.title === "Invalid UTF-8 not specified — Parse")).toBe(true);
+  });
+
+  it("excludes JS keywords that the signature regex matches", () => {
+    const result = analyzeSpec("# API\n\n- `return(value string) error` — emits a value.");
+    expect(result.findings.some(f => f.title.includes("return"))).toBe(false);
+  });
+});
+
+// ================================================================
+// analyzeSpec — per-function detectors: case normalization + UTF-8
+// ================================================================
+
+describe("analyzeSpec — per-function detectors (case + UTF-8)", () => {
+  it("flags case-insensitive matching without a normalization strategy", () => {
+    const spec = "# API\n\n## Check(s string) bool\n\nCompares input case-insensitively. Empty input returns false.";
+    expect(analyzeSpec(spec).findings.some(f => f.title === "Case normalization unclear — Check")).toBe(true);
+  });
+
+  it("does not flag case matching when normalization is specified", () => {
+    const spec = "# API\n\n## Check(s string) bool\n\nCompares input case-insensitively after normalizing to lower case. Empty input returns false.";
+    expect(analyzeSpec(spec).findings.some(f => f.title === "Case normalization unclear — Check")).toBe(false);
+  });
+
+  it("flags a UTF-8 mention without invalid-UTF-8 behavior", () => {
+    const spec = "# API\n\n## Decode(s string) string\n\nDecodes a UTF-8 payload. Empty input returns empty.";
+    expect(analyzeSpec(spec).findings.some(f => f.title === "Invalid UTF-8 not specified — Decode")).toBe(true);
+  });
+
+  it("does not flag UTF-8 when invalid-input behavior is specified", () => {
+    const spec = "# API\n\n## Decode(s string) string\n\nDecodes a UTF-8 payload; invalid UTF-8 is an error. Empty input returns empty.";
+    expect(analyzeSpec(spec).findings.some(f => f.title === "Invalid UTF-8 not specified — Decode")).toBe(false);
+  });
+});
+
+// ================================================================
+// analyzeSpec — S4 I/O error scoping (contract sections)
+// ================================================================
+
+describe("analyzeSpec — I/O error scoping (contract sections)", () => {
+  const ioFinding = (spec: string) => analyzeSpec(spec).findings.find(f => f.category === "Type contract gap");
+
+  it("does not treat prose in the contract section as an I/O declaration", () => {
+    const spec = "# API\n\n## Inventory\n\nthe prompt builds a value and writes a summary line";
+    expect(ioFinding(spec)).toBeUndefined();
+  });
+
+  it("scopes the I/O check to the contract section — a signature in another section does not count", () => {
+    const spec = [
+      "# API",
+      "",
+      "## Inventory",
+      "",
+      "the prompt builds a value",
+      "",
+      "## Notes",
+      "",
+      "LoadConfig(path string) Config — reads the config file",
+    ].join("\n");
+    expect(ioFinding(spec)).toBeUndefined();
+  });
+
+  it("treats a file-list entry in the contract section as an I/O declaration", () => {
+    const spec = "# API\n\n## Inventory\n\n- `docs/readme.md`";
+    const f = ioFinding(spec);
+    expect(f).toBeDefined();
+    expect(f?.title).toBe("I/O without error handling");
+  });
+
+  it("an error mention anywhere in the spec suppresses the finding (whole-spec check)", () => {
+    const spec = "# API\n\n## Inventory\n\nReadFile(path string) string\n\n## Behavior\n\nErrors are returned to the caller.";
+    expect(ioFinding(spec)).toBeUndefined();
+  });
+});
