@@ -93,6 +93,7 @@ CLI flags override config file values.
 - **Opt-in**: without `--branch` the loop never touches git. With it, a branch is created off the mainline (`origin/HEAD` → `main` → `master`) before Phase 0. The default name is `loop/<spec-slug>` derived from the spec filename; pass `--branch <name>` (or `--branch=<name>`) to override.
 - **Clean tree guard**: the loop refuses to start on a dirty working tree.
 - **Merge back on completion**: when the loop reaches done, uncommitted work is committed on the feature branch, the branch is merged into the mainline (`--no-ff`), and you land back on the mainline.
+- **Branch cleanup**: after a successful merge the feature branch is deleted locally (`git branch -d` — safe delete, so it can never remove unmerged work). Remote branches are never touched. If the deletion fails, you get a warning with the exact manual command; the merge outcome is unaffected.
 - **Single conflict attempt**: if the merge conflicts, the Writer gets exactly one turn to resolve it. If the merge is still broken after that turn, the loop escalates to you with the conflicted files — no retry loops.
 - **State persistence**: the branch is recorded in the loop state, so `/loop-continue` and `/loop-restart` resume on the existing branch instead of re-branching. `/loop-status` shows the branch and its merge state.
 

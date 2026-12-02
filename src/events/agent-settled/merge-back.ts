@@ -5,7 +5,7 @@
 import type { LoopState } from "../../types";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { EventCtx } from "../index";
-import { commitAndMerge, verifyMergeComplete, promptMergeConflict } from "../../git-workflow";
+import { commitAndMerge, verifyMergeComplete, promptMergeConflict, deleteBranch } from "../../git-workflow";
 import { sendPrompt } from "../../prompt";
 
 // Git branch workflow (opt-in via --branch): merge the feature branch back
@@ -31,8 +31,9 @@ export async function mergeBranchBack(
   const outcome = await commitAndMerge(ctx.cwd, branch, state.current.language);
   if (outcome.kind === "merged") {
     branch.merged = true;
-    ctx.ui.notify(`Merged '${branch.name}' into '${branch.base}'.`, "info");
+    ctx.ui.notify(`Merged '${branch.name}' into '${branch.base}' — branch deleted.`, "info");
     debug(`--branch merge: clean (${branch.name} → ${branch.base})`);
+    await cleanupBranch(branch, ctx, debug);
     return "merged";
   }
   if (outcome.kind === "conflict") {
@@ -67,6 +68,26 @@ function handleMergeConflict(
   sendPrompt(pi, promptMergeConflict(outcome.files), state, debug);
 }
 
+// Post-merge hygiene: delete the feature branch locally (git branch -d, safe
+// delete). Never blocks loop completion — a failed deletion is reported as a
+// warning with the manual command, and the merge outcome stands.
+async function cleanupBranch(
+  branch: { name: string; base: string },
+  ctx: EventCtx,
+  debug: (msg: string) => void,
+): Promise<void> {
+  const result = await deleteBranch(ctx.cwd, branch.name);
+  if (result.ok) {
+    debug(`--branch cleanup: deleted '${branch.name}'`);
+  } else {
+    ctx.ui.notify(
+      `Could not delete branch '${branch.name}': ${result.error ?? "unknown error"} — delete it with: git branch -d ${branch.name}`,
+      "warning",
+    );
+    debug(`--branch cleanup: FAILED (${result.error})`);
+  }
+}
+
 // Verify the Writer's single conflict-resolution attempt. Called from the
 // settle dispatcher when the loop is done but the merge is still in progress.
 // Returns true when the merge is complete (state.branch.merged set), false
@@ -82,8 +103,9 @@ export async function verifyBranchMerge(
   const outcome = await verifyMergeComplete(ctx.cwd);
   if (outcome.kind === "merged") {
     branch.merged = true;
-    ctx.ui.notify(`Merge complete: '${branch.name}' is now in '${branch.base}'.`, "info");
+    ctx.ui.notify(`Merge complete: '${branch.name}' is now in '${branch.base}' — branch deleted.`, "info");
     debug(`--branch merge: verified complete (${branch.name} → ${branch.base})`);
+    await cleanupBranch(branch, ctx, debug);
     return true;
   }
   const detail = outcome.kind === "conflict"

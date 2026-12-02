@@ -233,6 +233,35 @@ export async function commitAndMerge(
   return { kind: "conflict", files };
 }
 
+// --- Cleanup (called after a verified successful merge) ---
+
+export interface DeleteBranchOutcome {
+  ok: boolean;
+  error?: string;
+}
+
+/**
+ * Delete the feature branch locally after a successful merge.
+ *
+ * Uses `git branch -d` (safe delete): git refuses to delete a branch that
+ * has unmerged commits, so this can never destroy work that never reached
+ * the mainline. Remote refs are never touched — the loop does not push.
+ *
+ * This is a hygiene step: the caller must treat a failed deletion as a
+ * warning (with the manual `git branch -d <name>` command), not as a
+ * merge failure.
+ */
+export async function deleteBranch(
+  cwd: string,
+  branchName: string,
+): Promise<DeleteBranchOutcome> {
+  const del = await git(["branch", "-d", branchName], cwd);
+  if (!del.ok) {
+    return { ok: false, error: del.stderr.trim() || `git branch -d ${branchName} failed` };
+  }
+  return { ok: true };
+}
+
 /**
  * After the Writer's single conflict-resolution attempt: check whether the
  * merge is complete. Called from the settle handler when the loop is in the

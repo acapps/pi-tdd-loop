@@ -34,7 +34,8 @@ import {
   resolveMainline,
   setupBranch,
   commitAndMerge,
-  verifyMergeComplete} from "../src/git-workflow";
+  verifyMergeComplete,
+  deleteBranch} from "../src/git-workflow";
 import { mergeBranchBack, verifyBranchMerge } from "../src/events/agent-settled/effect-applicator";
 import { parseLoopArgs, formatStatus } from "../src/selectors";
 import type { LoopState } from "../src/types";
@@ -425,11 +426,12 @@ describe("mergeBranchBack", () => {
     expect(pi.sentMessages).toHaveLength(0);
   });
 
-  it("clean merge: sets merged=true, notifies, no Writer prompt", async () => {
+  it("clean merge: sets merged=true, notifies, no Writer prompt, deletes branch", async () => {
     queueGitResponses([
       { ok: true, stdout: "" }, // status clean
       { ok: true, stdout: "" }, // checkout main
       { ok: true, stdout: "Merge made by" }, // merge ok
+      { ok: true, stdout: "Deleted branch loop/f" }, // git branch -d
     ]);
     const state = { current: makeState({ branch: { name: "loop/f", base: "main", merged: false } }) };
     const pi = createMockExtensionAPI() as any;
@@ -440,8 +442,29 @@ describe("mergeBranchBack", () => {
     expect(ctx.ui.notify).toHaveBeenCalledWith(
       expect.stringContaining("Merged 'loop/f' into 'main'"),
       "info");
+    // Safe local deletion after the merge — no -D, no remote refs.
+    expect(execFileMock).toHaveBeenLastCalledWith(
+      "git", ["branch", "-d", "loop/f"], expect.anything(), expect.any(Function));
     // No Writer prompt on a clean merge.
     expect(pi.sentMessages).toHaveLength(0);
+  });
+
+  it("clean merge: failed branch deletion warns with manual command, merge outcome stands", async () => {
+    queueGitResponses([
+      { ok: true, stdout: "" }, // status clean
+      { ok: true, stdout: "" }, // checkout main
+      { ok: true, stdout: "Merge made by" }, // merge ok
+      { ok: false, code: 1, stderr: "error: branch not fully merged" }, // git branch -d fails
+    ]);
+    const state = { current: makeState({ branch: { name: "loop/f", base: "main", merged: false } }) };
+    const pi = createMockExtensionAPI() as any;
+    const ctx = makeMockCtx();
+    const result = await mergeBranchBack(state, pi as any, ctx, vi.fn());
+    expect(result).toBe("merged");
+    expect(state.current.branch?.merged).toBe(true);
+    expect(ctx.ui.notify).toHaveBeenCalledWith(
+      expect.stringContaining("git branch -d loop/f"),
+      "warning");
   });
 
   it("conflict: prompts the Writer (single attempt), merged stays false", async () => {
@@ -502,10 +525,11 @@ describe("verifyBranchMerge", () => {
     await expect(verifyBranchMerge(state, ctx, vi.fn())).resolves.toBe(true);
   });
 
-  it("merge complete: sets merged=true, notifies success", async () => {
+  it("merge complete: sets merged=true, notifies success, deletes branch", async () => {
     queueGitResponses([
       { ok: false, code: 1 }, // MERGE_HEAD absent
       { ok: true, stdout: "" }, // clean
+      { ok: true, stdout: "Deleted branch loop/f" }, // git branch -d
     ]);
     const state = { current: makeState({ branch: { name: "loop/f", base: "main", merged: false } }) };
     const ctx = makeMockCtx();
@@ -515,6 +539,23 @@ describe("verifyBranchMerge", () => {
     expect(ctx.ui.notify).toHaveBeenCalledWith(
       expect.stringContaining("Merge complete"),
       "info");
+    expect(execFileMock).toHaveBeenLastCalledWith(
+      "git", ["branch", "-d", "loop/f"], expect.anything(), expect.any(Function));
+  });
+
+  it("merge complete: failed branch deletion warns, verification still succeeds", async () => {
+    queueGitResponses([
+      { ok: false, code: 1 }, // MERGE_HEAD absent
+      { ok: true, stdout: "" }, // clean
+      { ok: false, code: 1, stderr: "error: branch not found" }, // git branch -d fails
+    ]);
+    const state = { current: makeState({ branch: { name: "loop/f", base: "main", merged: false } }) };
+    const ctx = makeMockCtx();
+    const ok = await verifyBranchMerge(state, ctx, vi.fn());
+    expect(ok).toBe(true);
+    expect(ctx.ui.notify).toHaveBeenCalledWith(
+      expect.stringContaining("git branch -d loop/f"),
+      "warning");
   });
 
   it("still conflicted: escalates (single attempt spent), merged stays false", async () => {
@@ -530,6 +571,26 @@ describe("verifyBranchMerge", () => {
     expect(ctx.ui.notify).toHaveBeenCalledWith(
       expect.stringContaining("single attempt is spent"),
       "warning");
+  });
+});
+
+// ================================================================
+// deleteBranch — post-merge hygiene
+// ================================================================
+
+describe("deleteBranch", () => {
+  it("runs git branch -d (safe delete, no -D) and reports ok", async () => {
+    queueGitResponses([{ ok: true, stdout: "Deleted branch loop/f" }]);
+    await expect(deleteBranch("/tmp/x", "loop/f")).resolves.toEqual({ ok: true });
+    expect(execFileMock).toHaveBeenLastCalledWith(
+      "git", ["branch", "-d", "loop/f"], expect.anything(), expect.any(Function));
+  });
+
+  it("surfaces git's stderr on failure", async () => {
+    queueGitResponses([{ ok: false, code: 1, stderr: "error: branch 'loop/f' not fully merged" }]);
+    const result = await deleteBranch("/tmp/x", "loop/f");
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("not fully merged");
   });
 });
 
