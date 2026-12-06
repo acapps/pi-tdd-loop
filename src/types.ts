@@ -112,6 +112,11 @@ export interface GateResult {
   coverage: number;
   failures: FailingTest[]; // display-only
   newTestFiles?: number;   // Phase A: count of new/modified test files (ruleset-role-compliance R3)
+  // Holdback tier accountability (wire-holdback-tier-accountability). Optional:
+  // absent = the check could not run (no parseable Inventory / no failures);
+  // transitions treat absent as "proceed".
+  holdbackFiles?: number;        // Phase A: count of [holdback] Inventory rows
+  holdbackFailureCount?: number; // Phase B/C: gate failures attributed to holdback files
 }
 
 // --- Golden project workspace (spec: golden-workspace-fix.md) ---

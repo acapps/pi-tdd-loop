@@ -146,6 +146,29 @@ export function consolidate(opts: ConsolidateOptions): ConsolidateResult {
 }
 
 /**
+ * Count gate failures attributable to the holdback tier
+ * (wire-holdback-tier-accountability U1). A failure matches when some holdback
+ * file's contents contain BOTH its test name and its subtest name — the same
+ * match as fileForConcededTest (including its empty-subtest semantics). Each
+ * failure counts at most once, even when it matches more than one file.
+ */
+export function attributeHoldbackFailures(
+  failures: FailingTest[],
+  holdbackFiles: Record<string, string>,
+): number {
+  let count = 0;
+  for (const failure of failures) {
+    for (const content of Object.values(holdbackFiles)) {
+      if (content.includes(failure.test) && content.includes(failure.subtest)) {
+        count++;
+        break; // one failure counts once, whatever the match breadth
+      }
+    }
+  }
+  return count;
+}
+
+/**
  * Canonical test-tree location for a holdback file: the path with the holdback
  * subdir prefix stripped. Falls back to the basename when the file is not under
  * the subdir. Pure — never returns the holdback path or an empty string.

@@ -32,3 +32,31 @@ export function validateInventoryTags(specText: string): string | null {
   }
   return null;
 }
+
+/**
+ * Count [holdback] rows in the spec's ## Inventory section
+ * (wire-holdback-tier-accountability).
+ * Returns null when the spec has no ## Inventory section — the check skips,
+ * the same safe default as parseInventory for doc-only specs. A section that
+ * exists but declares no [holdback] rows returns 0 (the gate finding).
+ *
+ * Counts any Inventory-section line containing the substring `[holdback]` —
+ * deliberately broader than the row-shaped INVENTORY_ROW regex, so table-form
+ * Inventory cells are counted too: the empty-tier gate must never block a spec
+ * that did declare the tier in a shape the row regex can't parse.
+ */
+export function countHoldbackRows(specText: string): number | null {
+  const lines = specText.split("\n");
+  let inInventory = false;
+  let count = 0;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (/^##\s+Inventory\b/i.test(trimmed)) {
+      inInventory = true;
+      continue;
+    }
+    if (inInventory && /^##\s+/i.test(trimmed)) break; // next section
+    if (inInventory && trimmed.includes("[holdback]")) count++;
+  }
+  return inInventory ? count : null;
+}

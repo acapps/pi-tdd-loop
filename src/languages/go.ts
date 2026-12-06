@@ -1,7 +1,7 @@
 // --- Go language config ---
 
 import type { LanguageConfig } from "./index";
-import { delimitUntrusted, UNTRUSTED_DATA_GUARD, promptTesterHoldback as gPromptTesterHoldback, promptTesterHoldbackConcede as gPromptTesterHoldbackConcede, promptWriterHoldbackNotice as gPromptWriterHoldbackNotice, promptConsolidationStatus as gPromptConsolidationStatus } from "../generic-prompts";
+import { delimitUntrusted, UNTRUSTED_DATA_GUARD, promptTesterHoldback as gPromptTesterHoldback, promptTesterHoldbackEmptyRetry as gPromptTesterHoldbackEmptyRetry, promptTesterHoldbackConcede as gPromptTesterHoldbackConcede, promptWriterHoldbackNotice as gPromptWriterHoldbackNotice, promptConsolidationStatus as gPromptConsolidationStatus } from "../generic-prompts";
 
 // Two-tier contract: the subdir of the canonical test tree that holds the
 // withheld (holdback) tier. `go test ./...` descends it, so the normal gate
@@ -161,6 +161,8 @@ ${specPath ? `Spec: ${specPath}\n` : ""}${claim ? delimitUntrusted(claim, "DISPU
 ${gPromptTesterHoldbackConcede(HOLDBACK_SUBDIR)}`,
 
     promptTesterHoldback: (holdbackSubdir: string) => gPromptTesterHoldback(holdbackSubdir),
+
+    promptTesterHoldbackEmptyRetry: (holdbackSubdir: string) => gPromptTesterHoldbackEmptyRetry(holdbackSubdir),
 
     promptWriterHoldbackNotice: (holdbackSubdir: string) => gPromptWriterHoldbackNotice(holdbackSubdir),
 

@@ -40,6 +40,13 @@ export interface LoopMetrics {
   // Failure details
   failureDetails: FailingTest[];
 
+  // Holdback tier metrics (wire-holdback-tier-accountability U1). Optional:
+  // specs without a holdback tier, and pre-change fixtures, leave them undefined.
+  holdbackDeclared?: number;   // [holdback] Inventory rows at Phase A settle
+  holdbackFailures?: number;   // gate failures attributed to holdback files (Phase B/C)
+  holdbackPromoted?: number;   // fold: rows flipped to [visible]
+  holdbackDropped?: number;    // fold: conceded rows dropped
+
   // Finalized flag
   finalized: boolean;
 }
@@ -90,6 +97,7 @@ export interface GateLike {
   allPassed: boolean;
   coverage: number;
   failures: FailingTest[];
+  holdbackFailures?: number; // failures attributed to the holdback tier
 }
 
 export function accumulateGate(metrics: LoopMetrics, gate: GateLike): void {
@@ -105,7 +113,23 @@ export function accumulateGate(metrics: LoopMetrics, gate: GateLike): void {
     // failures made the final report claim "Phase C failed" after a green gate).
     metrics.failureDetails = [];
   }
+  if (gate.holdbackFailures !== undefined) {
+    metrics.holdbackFailures = (metrics.holdbackFailures ?? 0) + gate.holdbackFailures;
+  }
   if (gate.coverage > metrics.finalCoverage) metrics.finalCoverage = gate.coverage;
+}
+
+/** Record the fold result (wire-holdback-tier-accountability U1). Assignment, not
+ * accumulation: the fold runs once per settle path; a no-op second fold returns
+ * zeros and the first run's numbers stand (idempotency pin, consolidation spec). */
+export function accumulateHoldbackFold(
+  metrics: LoopMetrics,
+  fold: { promoted: number; dropped: number },
+): void {
+  if (metrics.holdbackPromoted === undefined || metrics.holdbackDropped === undefined) {
+    metrics.holdbackPromoted = fold.promoted;
+    metrics.holdbackDropped = fold.dropped;
+  }
 }
 
 export function accumulatePhaseTransition(
@@ -212,6 +236,11 @@ export function formatReport(m: LoopMetrics): string {
     `  Gates: ${m.gateRuns} runs, ${m.compileFails} compile fails, ${m.testFails} test fails`,
     `  Coverage: ${m.finalCoverage}%`,
     `  Disputes: ${m.disputesRaised} raised, ${m.disputesConceded} conceded, ${m.disputesDefended} defended`,
+    // Holdback line only when the tier was declared (holdbackDeclared is set at
+    // the first green Phase A gate — a spec without a holdback tier shows no line).
+    ...(m.holdbackDeclared !== undefined
+      ? [`  Holdback: ${m.holdbackDeclared ?? 0} declared, ${m.holdbackFailures ?? 0} gate failures, ${m.holdbackPromoted ?? 0} promoted, ${m.holdbackDropped ?? 0} dropped`]
+      : []),
     `  Duration: ${formatDuration(m.durationMs)}`,
   ];
 

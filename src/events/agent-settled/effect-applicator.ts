@@ -12,7 +12,7 @@ import * as GP from "../../generic-prompts";
 import { archiveSpecFile } from "../../spec-archive";
 import { captureGitBaseline } from "../../scope-check";
 import { sendPrompt } from "../../prompt";
-import { getLiveMetrics, finalize, formatReport, accumulatePhaseTransition } from "../../metrics";
+import { getLiveMetrics, finalize, formatReport, accumulatePhaseTransition, accumulateHoldbackFold } from "../../metrics";
 import { mergeBranchBack, verifyBranchMerge } from "./merge-back";
 import { buildRetryPrompt, buildAdvancePrompt } from "./prompts";
 import { runConsolidation } from "./consolidate";
@@ -189,7 +189,12 @@ export function applyDoneEffect(input: EffectInput): EffectResult {
   // "escalated" phase, notify, and send one prompt. reportDone is deliberately
   // skipped so no completion prompt is ever sent on a fold failure.
   try {
-    runConsolidation({ state, ctx, pi, debug, lang });
+    const foldResult = runConsolidation({ state, ctx, pi, debug, lang });
+    // wire-holdback-tier-accountability U1: record what folded. A fold that
+    // throws accumulates nothing — a failed fold reports no numbers rather
+    // than wrong ones (the escalate path below skips reportDone entirely).
+    const foldMetrics = getLiveMetrics();
+    if (foldMetrics && foldResult) accumulateHoldbackFold(foldMetrics, foldResult);
   } catch (e) {
     debug(`Fold failed — escalating: ${e}`);
     // markDone (handlePhaseCTransition) already set lastPhase = "C" before this

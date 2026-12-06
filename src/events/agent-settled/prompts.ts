@@ -26,6 +26,8 @@ export function buildRetryPrompt(
       return lang.prompts.promptTesterCompileRetry(gateResult.compileError);
     case RETRY_PROMPTS.TESTER_ZERO_TEST_RETRY:
       return lang.prompts.promptTesterZeroTestRetry();
+    case RETRY_PROMPTS.TESTER_HOLDBACK_EMPTY_RETRY:
+      return lang.prompts.promptTesterHoldbackEmptyRetry(lang.holdbackSubdir);
     case RETRY_PROMPTS.WRITER_PHASE_B_RETRY:
     case RETRY_PROMPTS.WRITER_DISPUTE_FIX_INCOMPLETE:
       // Two-tier contract: the stand-in holdback notice rides every Writer

@@ -34,9 +34,13 @@ vi.mock("../../../src/gates", async (importOriginal) => {
 // The gate → done path folds the Tester's two-tier contract before reporting
 // done (runConsolidation does real fs I/O on state.specPath). Mock it so the
 // dispatcher's step-9 gate test never depends on a spec.md in process.cwd().
-vi.mock("../../../src/events/agent-settled/consolidate", () => ({
-  runConsolidation: vi.fn(),
-}));
+vi.mock("../../../src/events/agent-settled/consolidate", async (importOriginal) => {
+  // importOriginal spread: gate-transition.ts imports readHoldbackFiles from
+  // this module (holdback attribution, wire-holdback-tier-accountability U1) —
+  // a wholesale mock would leave that binding undefined.
+  const actual = await importOriginal<typeof import("../../../src/events/agent-settled/consolidate")>();
+  return { ...actual, runConsolidation: vi.fn() };
+});
 
 const runGatesMock = vi.mocked(runGates);
 const GO = getLanguageConfig("go");

@@ -15,6 +15,9 @@ import { runGates } from "../../gates";
 import { checkScope, readSpecForScopeCheck, captureGitBaseline } from "../../scope-check";
 import { getLanguageConfig } from "../../languages";
 import { getNewTestFiles } from "../../git-state";
+import { countHoldbackRows } from "../../spec-inventory";
+import { attributeHoldbackFailures } from "../../fold";
+import { readHoldbackFiles } from "./consolidate";
 import { getLiveMetrics, accumulateGate } from "../../metrics";
 import * as T from "../../transitions";
 import { applyEffect } from "./effect-applicator";
@@ -133,6 +136,24 @@ export async function handleGateTransition(
           debug(`Phase A zero-test check: ${newTests.length} new/modified test file(s)`);
         }
       }
+
+      // Phase A holdback declaration (wire-holdback-tier-accountability U1):
+      // count the spec's [holdback] Inventory rows. The first green Phase A
+      // gate wins — later A retries do not overwrite the declared count.
+      // null (no parseable Inventory / unreadable spec) leaves the check off,
+      // the same safe default as the scope check.
+      const specText = readSpecForScopeCheck(gateCwd, state.specPath);
+      const holdbackRows = specText === null ? null : countHoldbackRows(specText);
+      if (holdbackRows !== null) {
+        gate.holdbackFiles = holdbackRows;
+        const metrics = getLiveMetrics();
+        if (metrics && metrics.holdbackDeclared === undefined) {
+          metrics.holdbackDeclared = holdbackRows;
+        }
+        debug(`Phase A holdback check: ${holdbackRows} [holdback] row(s) declared`);
+      } else {
+        debug(`Phase A holdback check: skipped (no parseable Inventory)`);
+      }
     }
 
     // bug-dispute-resolves-gate-failure: a conceded / defended / closed dispute
@@ -156,11 +177,28 @@ export async function handleGateTransition(
       }
     }
 
+    // Holdback attribution (wire-holdback-tier-accountability U1): count red-gate
+    // failures belonging to the withheld tier. Runs AFTER dispute exclusion — it
+    // counts what the transition actually sees. A conceded holdback failure is
+    // counted once (the red gate that surfaced it); the Phase B exclusion then
+    // drops it from later gates, so it is never double-counted.
+    if (gate && (phase === "B" || phase === "C") && gate.failures.length > 0) {
+      const specText = readSpecForScopeCheck(gateCwd, state.specPath) ?? "";
+      if (/\[holdback\]/.test(specText)) {
+        const files = readHoldbackFiles(specText, gateCwd);
+        const n = attributeHoldbackFailures(gate.failures, files);
+        if (n > 0) {
+          gate.holdbackFailureCount = n;
+          debug(`Holdback attribution: ${n} of ${gate.failures.length} failure(s) in the withheld tier`);
+        }
+      }
+    }
+
     // Accumulate gate metrics for the completion report
     if (gate) {
       const metrics = getLiveMetrics();
       if (metrics) {
-        accumulateGate(metrics, { compile: gate.compile, allPassed: gate.allPassed, coverage: gate.coverage, failures: gate.failures });
+        accumulateGate(metrics, { compile: gate.compile, allPassed: gate.allPassed, coverage: gate.coverage, failures: gate.failures, holdbackFailures: gate.holdbackFailureCount });
       }
     }
 

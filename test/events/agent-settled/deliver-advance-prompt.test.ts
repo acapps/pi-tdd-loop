@@ -77,6 +77,7 @@ function makeMockLang(): LanguageConfig {
       promptCleanerRestart: () => "",
       promptTesterDisputeFix: () => "",
       promptTesterHoldback: () => "",
+      promptTesterHoldbackEmptyRetry: () => "",
       promptWriterHoldbackNotice: () => "HOLDBACK NOTICE",
       promptConsolidationStatus: () => "",
     },

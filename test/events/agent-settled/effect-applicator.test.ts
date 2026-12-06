@@ -12,7 +12,7 @@
 // - debug strings preserved verbatim (G4 table)
 // - no new error handling: non-noop paths with null ctx/gateResult/throw as today
 
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   applyEffect,
   applyRetryEffect,
@@ -29,14 +29,19 @@ import * as archive from "../../../src/spec-archive";
 import { formatFailures } from "../../../src/gates";import { createMockExtensionAPI } from "../../__mocks__/@earendil-works/pi-coding-agent";
 import type { MockExtensionAPI } from "../../__mocks__/@earendil-works/pi-coding-agent";
 import * as consolidate from "../../../src/events/agent-settled/consolidate";
+import { initLiveMetrics, getLiveMetrics, clearLiveMetrics } from "../../../src/metrics";
 
 // The fold is settle-time I/O (reads/writes the spec, removes conceded files).
 // These tests cover effect-applicator's done-effect wiring, not the fold — the
 // fold's real fs behavior is exercised by consolidation.test.ts. Mock it here so
 // the done-effect tests never depend on a spec.md existing in process.cwd().
-vi.mock("../../../src/events/agent-settled/consolidate", () => ({
-  runConsolidation: vi.fn(),
-}));
+vi.mock("../../../src/events/agent-settled/consolidate", async (importOriginal) => {
+  // importOriginal spread: gate-transition.ts imports readHoldbackFiles from
+  // this module (holdback attribution, wire-holdback-tier-accountability U1) —
+  // a wholesale mock would leave that binding undefined.
+  const actual = await importOriginal<typeof import("../../../src/events/agent-settled/consolidate")>();
+  return { ...actual, runConsolidation: vi.fn() };
+});
 
 // Bridges EffectInput.pi (typed as the package ExtensionAPI) to the mock's
 // capture arrays (sentMessages).
@@ -111,6 +116,7 @@ function makeMockLang(): any {
       promptCleanerRetry: vi.fn((summary: string, count: number) => `Cleaner retry: ${count} failures\n${summary}`),
       promptCleanerPhaseC: vi.fn(() => "Phase C"),
       promptTesterHoldback: vi.fn(() => ""),
+      promptTesterHoldbackEmptyRetry: vi.fn((subdir: string) => `Holdback empty retry (${subdir})`),
       promptWriterHoldbackNotice: vi.fn(() => "HOLDBACK NOTICE"),
       promptConsolidationStatus: vi.fn(() => ""),
     }};
@@ -767,6 +773,16 @@ describe("buildRetryPrompt (G1)", () => {
     expect(out).toBe("Compile error: type mismatch");
   });
 
+  it("tester_holdback_empty_retry → promptTesterHoldbackEmptyRetry(holdbackSubdir)", () => {
+    const lang = makeMockLang();
+    const out = buildRetryPrompt(
+      RETRY_PROMPTS.TESTER_HOLDBACK_EMPTY_RETRY,
+      lang as any,
+      makeGateResult());
+    expect(lang.prompts.promptTesterHoldbackEmptyRetry).toHaveBeenCalledWith("test/holdback");
+    expect(out).toBe("Holdback empty retry (test/holdback)");
+  });
+
   it("tester_dispute_fix_compile_fail → promptTesterCompileRetry(compileError) (same mapping)", () => {
     const lang = makeMockLang();
     const out = buildRetryPrompt(
@@ -862,5 +878,36 @@ describe("buildAdvancePrompt (G1)", () => {
   it("unknown key → returns the raw key verbatim (fallback, do not 'fix')", () => {
     const out = buildAdvancePrompt("some_key", makeState(), makeMockLang() as any);
     expect(out).toBe("some_key");
+  });
+});
+
+// ================================================================
+// Holdback fold accumulation (wire-holdback-tier-accountability U1)
+// ================================================================
+
+describe("done effect — holdback fold accumulation", () => {
+  afterEach(() => {
+    vi.mocked(consolidate.runConsolidation).mockReset();
+    clearLiveMetrics();
+  });
+
+  it("accumulates the fold result into live metrics", () => {
+    initLiveMetrics({ specPath: "spec.md", language: "go", phase: "C" });
+    vi.mocked(consolidate.runConsolidation).mockReturnValue({ promoted: 2, dropped: 1, merged: true });
+    const input = makeInput({ effect: { type: "done", status: "s", notify: "n" } });
+    applyDoneEffect(input);
+    const m = getLiveMetrics();
+    expect(m?.holdbackPromoted).toBe(2);
+    expect(m?.holdbackDropped).toBe(1);
+  });
+
+  it("accumulates nothing when the fold throws (escalate path)", () => {
+    initLiveMetrics({ specPath: "spec.md", language: "go", phase: "C" });
+    vi.mocked(consolidate.runConsolidation).mockImplementation(() => { throw new Error("boom"); });
+    const input = makeInput({ effect: { type: "done", status: "s", notify: "n" } });
+    applyDoneEffect(input);
+    const m = getLiveMetrics();
+    expect(m?.holdbackPromoted).toBeUndefined();
+    expect(m?.holdbackDropped).toBeUndefined();
   });
 });

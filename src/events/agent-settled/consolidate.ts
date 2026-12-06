@@ -55,8 +55,11 @@ export interface ConsolidateResult {
  * Read the holdback files' contents from disk (keyed by path). Used only when
  * the caller does not supply holdbackFiles. The fold's test→file mapping needs
  * the file contents to concede by test+subtest.
+ *
+ * Exported (wire-holdback-tier-accountability U1): the gate handler attributes
+ * Phase B/C failures to the holdback tier with the same read + content match.
  */
-function readHoldbackFiles(specText: string, cwd: string): Record<string, string> {
+export function readHoldbackFiles(specText: string, cwd: string): Record<string, string> {
   const files: Record<string, string> = {};
   for (const line of specText.split("\n")) {
     const m = line.match(HOLDBACK_ROW);

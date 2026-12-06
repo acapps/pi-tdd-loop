@@ -183,6 +183,23 @@ export function promptTesterHoldback(holdbackSubdir: string): string {
   return `You are the TESTER (Phase A). Write the withheld (holdback) tier of the contract into ${holdbackSubdir}, tagged [holdback] in the spec's ## Inventory. Complete the holdback set in Phase A — it is a pre-committed holdout, withheld from the Writer. Do not expose it to the Writer.`;
 }
 
+// Empty-tier gate (wire-holdback-tier-accountability U2): the Phase A gate
+// blocks when the spec's Inventory declares no [holdback] rows — the withheld
+// tier is empty, so the Writer would be graded only on tests it can see.
+// Mirrors the zero-test retry: same budget, same escalation, same negotiate
+// escape hatch for specs that genuinely need no holdback tier.
+export function promptTesterHoldbackEmptyRetry(holdbackSubdir: string): string {
+  return `Phase A gate: the spec's ## Inventory declares no [holdback] rows — the withheld tier is empty.
+
+You are the TESTER. The visible tier is the Writer's contract; the holdback tier is the pre-committed holdout that measures whether the implementation generalizes beyond the tests the Writer can see.
+
+Write the withheld tier into ${holdbackSubdir}, and tag every row [holdback] in the spec's ## Inventory. Each assertion must state observable behavior: a holdback failure reaches the Writer through the dispute path as behavior, so an assertion that fails without stating what was expected cannot be fixed.
+
+If the spec genuinely requires no holdback tier, do not stop — raise it via negotiate_propose so the decision is on the record before the loop burns its retry budget.
+
+When the holdback files are written and tagged, stop producing tool calls.`;
+}
+
 export function promptWriterHoldbackNotice(holdbackSubdir: string): string {
   return `${holdbackSubdir} is the Tester's withheld (holdback) tier. Do not read or modify it — it is outside your contract and outside your view. Your contract is the visible Inventory only.`;
 }

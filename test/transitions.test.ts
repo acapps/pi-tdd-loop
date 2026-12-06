@@ -524,3 +524,57 @@ describe("phase-boundary dispute-flag clearing (spec 08)", () => {
     expect(rOne.state.dispute?.status === "defended").toBe(false);
   });
 });
+
+// --- Phase A empty-holdback-tier gate (wire-holdback-tier-accountability U2) ---
+// An Inventory with no [holdback] rows grades the Writer only on tests it can
+// see. The check mirrors the zero-test gate: retry with a prompt naming the
+// finding, escalate at maxA, and `undefined` (check could not run) proceeds.
+describe("Phase A empty-holdback-tier gate", () => {
+  it("compile pass + zero [holdback] rows: retries with the holdback-empty prompt", () => {
+    const state = makeState({ phase: "A", round: 1, maxA: 3 });
+    const result = T.computeTransition(state, makeGateResult({ compile: true, allPassed: true, newTestFiles: 2, holdbackFiles: 0 }));
+
+    expect(result.effect.type).toBe("retry");
+    expect(result.state.phase).toBe("A");
+    expect(result.state.round).toBe(2);
+    if (result.effect.type === "retry") {
+      expect(result.effect.prompt).toBe(RETRY_PROMPTS.TESTER_HOLDBACK_EMPTY_RETRY);
+      expect(result.effect.prompt).not.toBe(RETRY_PROMPTS.TESTER_ZERO_TEST_RETRY);
+    }
+  });
+
+  it("zero [holdback] rows at maxA: escalates to human", () => {
+    const state = makeState({ phase: "A", round: 3, maxA: 3 });
+    const result = T.computeTransition(state, makeGateResult({ compile: true, allPassed: true, newTestFiles: 2, holdbackFiles: 0 }));
+
+    expect(result.effect.type).toBe("escalated");
+    expect(result.state.phase).toBe("escalated");
+    expect(result.state.lastPhase).toBe("A");
+  });
+
+  it("no holdbackFiles count (check skipped): advances — a missing count is not zero", () => {
+    const state = makeState({ phase: "A", round: 1 });
+    const result = T.computeTransition(state, makeGateResult({ compile: true, allPassed: true, newTestFiles: 2 }));
+
+    expect(result.effect.type).toBe("advance");
+    expect(result.state.phase).toBe("negotiate");
+  });
+
+  it("zero-test check wins over the holdback check (first-match-wins order pin)", () => {
+    const state = makeState({ phase: "A", round: 1, maxA: 3 });
+    const result = T.computeTransition(state, makeGateResult({ compile: true, allPassed: true, newTestFiles: 0, holdbackFiles: 0 }));
+
+    expect(result.effect.type).toBe("retry");
+    if (result.effect.type === "retry") {
+      expect(result.effect.prompt).toBe(RETRY_PROMPTS.TESTER_ZERO_TEST_RETRY);
+    }
+  });
+
+  it("holdback rows declared: advances unchanged", () => {
+    const state = makeState({ phase: "A", round: 1 });
+    const result = T.computeTransition(state, makeGateResult({ compile: true, allPassed: true, newTestFiles: 2, holdbackFiles: 1 }));
+
+    expect(result.effect.type).toBe("advance");
+    expect(result.state.phase).toBe("negotiate");
+  });
+});

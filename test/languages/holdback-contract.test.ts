@@ -83,3 +83,22 @@ describe("rendered prompt wiring", () => {
     }
   });
 });
+
+describe("promptTesterHoldbackEmptyRetry (wire-holdback-tier-accountability U2)", () => {
+  it("each language names the subdir and the empty-tier finding", () => {
+    for (const key of ["go", "typescript", "java"] as const) {
+      const cfg = getLanguageConfig(key);
+      const s = cfg.prompts.promptTesterHoldbackEmptyRetry(cfg.holdbackSubdir);
+      expect(s).toContain(cfg.holdbackSubdir);
+      expect(s).toContain("no [holdback] rows");
+    }
+  });
+
+  it("names the negotiate escape hatch (the zero-test precedent)", () => {
+    for (const key of ["go", "typescript", "java"] as const) {
+      const cfg = getLanguageConfig(key);
+      const s = cfg.prompts.promptTesterHoldbackEmptyRetry(cfg.holdbackSubdir);
+      expect(s).toContain("negotiate_propose");
+    }
+  });
+});

@@ -51,6 +51,25 @@ export function computeTransition(
         effect: escalatedEffect("A"),
       };
     }
+    // Empty-holdback-tier check (wire-holdback-tier-accountability U2): the
+    // zero-test gate's sibling. An Inventory with no [holdback] rows grades the
+    // Writer only on tests it can see — the withheld tier must exist (or the
+    // Tester raises the exemption via negotiate_propose, the zero-test
+    // precedent). `undefined` = the check could not run (no parseable
+    // Inventory / unreadable spec) — proceed, the scope-check safe default.
+    // Order: the zero-test check above wins (first-match-wins).
+    if (gate.holdbackFiles === 0) {
+      if (state.round < state.maxA) {
+        return {
+          state: incrementRound(state),
+          effect: retryEffect(state, RETRY_PROMPTS.TESTER_HOLDBACK_EMPTY_RETRY),
+        };
+      }
+      return {
+        state: escalateTo(state, "A"),
+        effect: escalatedEffect("A"),
+      };
+    }
     return { state: advanceToNegotiate(state), effect: advanceEffect("negotiate", ADVANCE_PROMPTS.WRITER_NEGOTIATE) };
   }
   if (state.phase === "B") {

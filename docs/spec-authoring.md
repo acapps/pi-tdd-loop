@@ -87,7 +87,13 @@ The assertion lives with the code that performs the behavior.
   to the language's holdback subdir, run by the normal gate, folded into the
   visible contract at settle). Untagged rows make the holdback tier
   unverifiable — the Author tags every row
-  (internal/done-wire-holdback-test-contract.md).
+  (internal/done-wire-holdback-test-contract.md). Holdback assertions must
+  state observable behavior — the failure output is the Writer's only reveal
+  of a withheld test, so an assertion that fails without stating the
+  expectation is unfixable — and the tier should cover behavior the visible
+  tier does not (boundaries, error paths, invalid input): overlap with the
+  visible tier measures nothing new
+  (internal/wire-holdback-tier-accountability.md).
 - Files: every function/type and where it goes, INCLUDING dead code
   (with caller-count evidence for each deletion)
 - Imports: every import line in every touched file — added / rewritten /

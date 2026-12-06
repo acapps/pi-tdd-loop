@@ -15,6 +15,7 @@ import {
   canonicalHoldbackTarget,
   planHoldbackMerge,
   fileForConcededTest,
+  attributeHoldbackFailures,
 } from "../src/fold";
 
 // A spec Inventory with two holdback rows.
@@ -260,5 +261,40 @@ describe("U3 — planHoldbackMerge", () => {
 
   it("plans nothing when nothing was promoted", () => {
     expect(planHoldbackMerge([], "test/holdback")).toEqual([]);
+  });
+});
+
+describe("attributeHoldbackFailures (wire-holdback-tier-accountability U1)", () => {
+  const files = {
+    "test/holdback/a.test.ts": 'describe("suite", () => { it("adds numbers", () => { it("handles negative inputs", () => {}); }); });',
+    "test/holdback/b.test.ts": 'describe("suite", () => { it("reverses strings", () => {}); });',
+  };
+
+  it("counts a failure whose test+subtest both appear in a holdback file", () => {
+    const failures = [{ test: "adds numbers", subtest: "handles negative inputs", output: "boom" }];
+    expect(attributeHoldbackFailures(failures, files)).toBe(1);
+  });
+
+  it("counts 0 when no failure matches", () => {
+    const failures = [{ test: "unrelated test", subtest: "nope", output: "boom" }];
+    expect(attributeHoldbackFailures(failures, files)).toBe(0);
+  });
+
+  it("counts 0 for an empty failure list", () => {
+    expect(attributeHoldbackFailures([], files)).toBe(0);
+  });
+
+  it("counts a failure once even when it matches two files", () => {
+    const dup = {
+      "test/holdback/a.test.ts": 'it("same name", () => {});',
+      "test/holdback/b.test.ts": 'it("same name", () => {});',
+    };
+    const failures = [{ test: "same name", subtest: "same name", output: "boom" }];
+    expect(attributeHoldbackFailures(failures, dup)).toBe(1);
+  });
+
+  it("counts 0 when no holdback files were read", () => {
+    const failures = [{ test: "adds numbers", subtest: "handles negative inputs", output: "boom" }];
+    expect(attributeHoldbackFailures(failures, {})).toBe(0);
   });
 });

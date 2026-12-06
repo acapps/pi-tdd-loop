@@ -45,6 +45,9 @@ interface LanguagePrompts {
   // Two-tier contract (holdback): Phase A writes the withheld tier here; B/C
   // the Writer is told never to read/modify it; settle reports what folded.
   promptTesterHoldback: (holdbackSubdir: string) => string;
+  // Empty-tier gate (wire-holdback-tier-accountability U2): Phase A retry when
+  // the Inventory declares no [holdback] rows.
+  promptTesterHoldbackEmptyRetry: (holdbackSubdir: string) => string;
   promptWriterHoldbackNotice: (holdbackSubdir: string) => string;
   promptConsolidationStatus: (promoted: number, dropped: number, merged: boolean) => string;
 }

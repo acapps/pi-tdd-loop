@@ -25,7 +25,9 @@ import { getLanguageConfig } from "../../../src/languages";
 import * as GP from "../../../src/generic-prompts";
 import * as archive from "../../../src/spec-archive";
 import { runGates, formatFailures } from "../../../src/gates";
-import { checkScope } from "../../../src/scope-check";
+import { checkScope, readSpecForScopeCheck } from "../../../src/scope-check";
+import { readHoldbackFiles } from "../../../src/events/agent-settled/consolidate";
+import { initLiveMetrics, getLiveMetrics, clearLiveMetrics } from "../../../src/metrics";
 import { createMockExtensionAPI } from "../../__mocks__/@earendil-works/pi-coding-agent";
 
 vi.mock("../../../src/gates", async (importOriginal) => {
@@ -40,21 +42,33 @@ vi.mock("../../../src/git-state", () => ({
 
 // checkScope is the only other I/O in the scope-check branch; mock it so the
 // skip-warning tests never touch git or the filesystem. readSpecForScopeCheck
-// stays real (it just returns null for the mock cwd).
+// is mocked with a null default (equivalent to the real function for the mock
+// cwd, which has no spec.md) so the holdback-accountability tests can control
+// the spec text without touching the filesystem.
 vi.mock("../../../src/scope-check", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../src/scope-check")>();
-  return { ...actual, checkScope: vi.fn() };
+  return {
+    ...actual,
+    checkScope: vi.fn(),
+    readSpecForScopeCheck: vi.fn((): string | null => null),
+  };
 });
 
 // The done effect folds the Tester's two-tier contract before reporting done
 // (runConsolidation does real fs I/O on state.specPath). Mock it so the
 // Phase-C → done transitions never depend on a spec.md in process.cwd().
+// runConsolidation and readHoldbackFiles are both stubbed: gate-transition.ts
+// imports readHoldbackFiles for holdback attribution (wire-holdback-tier-
+// accountability U1) and must never do real fs I/O from this file.
 vi.mock("../../../src/events/agent-settled/consolidate", () => ({
   runConsolidation: vi.fn(),
+  readHoldbackFiles: vi.fn((): Record<string, string> => ({})),
 }));
 
 const runGatesMock = vi.mocked(runGates);
 const checkScopeMock = vi.mocked(checkScope);
+const readSpecForScopeCheckMock = vi.mocked(readSpecForScopeCheck);
+const readHoldbackFilesMock = vi.mocked(readHoldbackFiles);
 const GO = getLanguageConfig("go");
 // Two-tier contract: the delivery layer appends the holdback notice to
 // every Writer/Cleaner prompt.
@@ -161,10 +175,18 @@ beforeEach(() => {
   // suite never touches the real filesystem. Tests asserting the wiring
   // unstub it locally.
   archiveSpy = vi.spyOn(archive, "archiveSpecFile").mockReturnValue(null);
+  // Holdback accountability: spec text defaults to unreadable (no Inventory →
+  // the check skips); holdback file reads default to empty (no fs I/O).
+  readSpecForScopeCheckMock.mockReset();
+  readSpecForScopeCheckMock.mockReturnValue(null);
+  readHoldbackFilesMock.mockReset();
+  readHoldbackFilesMock.mockReturnValue({});
+  clearLiveMetrics();
 });
 
 afterEach(() => {
   archiveSpy.mockRestore();
+  clearLiveMetrics();
 });
 
 // --- Contract basics ---
@@ -776,5 +798,94 @@ describe("duplicate settle while gate in flight", () => {
     expect(result).not.toBe(NO_GATE);
     expect(result.applied).toBe(true);
     expect(runGatesMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ================================================================
+// Holdback tier accountability (wire-holdback-tier-accountability U1)
+// ================================================================
+
+const SPEC_WITH_HOLDBACK = [
+  "# spec",
+  "",
+  "## Inventory",
+  "",
+  "- `src/foo.ts` [visible]",
+  "- `test/holdback/x.test.ts` [holdback]",
+  "- `test/holdback/y.test.ts` [holdback]",
+  "",
+].join("\n");
+
+describe("holdback declared count (Phase A)", () => {
+  it("counts [holdback] Inventory rows and records holdbackDeclared on live metrics", async () => {
+    readSpecForScopeCheckMock.mockReturnValue(SPEC_WITH_HOLDBACK);
+    initLiveMetrics({ specPath: "spec.md", language: "go", phase: "A" });
+    const { input } = makeInput();
+    const out = await handleGateTransition(input);
+    expect(out.gateResult?.holdbackFiles).toBe(2);
+    expect(getLiveMetrics()?.holdbackDeclared).toBe(2);
+  });
+
+  it("first green Phase A gate wins — a later retry does not overwrite", async () => {
+    readSpecForScopeCheckMock.mockReturnValue("## Inventory\n\n- `test/holdback/x.test.ts` [holdback]\n");
+    initLiveMetrics({ specPath: "spec.md", language: "go", phase: "A" });
+    await handleGateTransition(makeInput().input);
+    readSpecForScopeCheckMock.mockReturnValue("## Inventory\n\n- `src/foo.ts` [visible]\n");
+    await handleGateTransition(makeInput().input);
+    expect(getLiveMetrics()?.holdbackDeclared).toBe(1);
+  });
+
+  it("skips when the spec has no parseable Inventory (field stays undefined)", async () => {
+    readSpecForScopeCheckMock.mockReturnValue("# spec\n\nNo inventory section here.\n");
+    const { input } = makeInput();
+    const out = await handleGateTransition(input);
+    expect(out.gateResult?.holdbackFiles).toBeUndefined();
+    expect(getLiveMetrics()?.holdbackDeclared).toBeUndefined();
+  });
+});
+
+describe("holdback failure attribution (Phase B/C)", () => {
+  function failingGate(): { kind: "result"; result: GateResult } {
+    return gate({
+      allPassed: false,
+      failures: [{ test: "withheld edge", subtest: "returns zero", output: "expected 0" }],
+    });
+  }
+
+  it("counts failures matching holdback contents into metrics (Phase B)", async () => {
+    readSpecForScopeCheckMock.mockReturnValue(SPEC_WITH_HOLDBACK);
+    readHoldbackFilesMock.mockReturnValue({
+      "test/holdback/x.test.ts": 'it("withheld edge", () => { /* returns zero */ });',
+    });
+    initLiveMetrics({ specPath: "spec.md", language: "go", phase: "A" });
+    runGatesMock.mockReturnValue(Promise.resolve(failingGate()));
+    const { input } = makeInput({ state: makeState({ phase: "B", round: 1 }) });
+    const out = await handleGateTransition(input);
+    expect(out.gateResult?.holdbackFailureCount).toBe(1);
+    expect(getLiveMetrics()?.holdbackFailures).toBe(1);
+  });
+
+  it("leaves the count undefined when no failure matches (Phase B)", async () => {
+    readSpecForScopeCheckMock.mockReturnValue(SPEC_WITH_HOLDBACK);
+    readHoldbackFilesMock.mockReturnValue({ "test/holdback/x.test.ts": 'it("unrelated", () => {});' });
+    initLiveMetrics({ specPath: "spec.md", language: "go", phase: "A" });
+    runGatesMock.mockReturnValue(Promise.resolve(failingGate()));
+    const { input } = makeInput({ state: makeState({ phase: "B", round: 1 }) });
+    const out = await handleGateTransition(input);
+    expect(out.gateResult?.holdbackFailureCount).toBeUndefined();
+    expect(getLiveMetrics()?.holdbackFailures).toBeUndefined();
+  });
+
+  it("does not attribute in Phase A (authoring, not evaluation)", async () => {
+    readSpecForScopeCheckMock.mockReturnValue(SPEC_WITH_HOLDBACK);
+    readHoldbackFilesMock.mockReturnValue({
+      "test/holdback/x.test.ts": 'it("withheld edge", () => { /* returns zero */ });',
+    });
+    initLiveMetrics({ specPath: "spec.md", language: "go", phase: "A" });
+    runGatesMock.mockReturnValue(Promise.resolve(failingGate()));
+    const { input } = makeInput(); // phase A default
+    const out = await handleGateTransition(input);
+    expect(out.gateResult?.holdbackFailureCount).toBeUndefined();
+    expect(getLiveMetrics()?.holdbackFailures).toBeUndefined();
   });
 });

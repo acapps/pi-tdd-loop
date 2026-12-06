@@ -7,6 +7,7 @@ import {
   accumulatePhaseTransition,
   accumulateTurn,
   accumulateDispute,
+  accumulateHoldbackFold,
   finalize,
   formatReport,
   initLiveMetrics,
@@ -245,5 +246,45 @@ describe("accumulators (regression)", () => {
     expect(result.finalPhase).toBe("done");
     expect(result.endTime).toBeDefined();
     expect(result.durationMs).toBeGreaterThanOrEqual(0);
+  });
+});
+
+// ================================================================
+// Holdback tier metrics (wire-holdback-tier-accountability U1)
+// ================================================================
+
+describe("holdback tier metrics", () => {
+  it("accumulateGate adds holdbackFailures when present", () => {
+    const m = makeMetrics();
+    accumulateGate(m, { compile: true, allPassed: false, coverage: 0, failures: [], holdbackFailures: 2 });
+    accumulateGate(m, { compile: true, allPassed: false, coverage: 0, failures: [], holdbackFailures: 1 });
+    expect(m.holdbackFailures).toBe(3);
+  });
+
+  it("accumulateGate leaves holdbackFailures undefined when absent", () => {
+    const m = makeMetrics();
+    accumulateGate(m, { compile: true, allPassed: true, coverage: 90, failures: [] });
+    expect(m.holdbackFailures).toBeUndefined();
+  });
+
+  it("accumulateHoldbackFold sets promoted/dropped", () => {
+    const m = makeMetrics();
+    accumulateHoldbackFold(m, { promoted: 2, dropped: 1 });
+    expect(m.holdbackPromoted).toBe(2);
+    expect(m.holdbackDropped).toBe(1);
+  });
+
+  it("formatReport includes the Holdback line verbatim when declared", () => {
+    const m = makeMetrics({ holdbackDeclared: 2, holdbackFailures: 1, holdbackPromoted: 2, holdbackDropped: 0 });
+    expect(formatReport(m)).toContain("  Holdback: 2 declared, 1 gate failures, 2 promoted, 0 dropped");
+  });
+
+  it("formatReport omits the Holdback line when not declared", () => {
+    expect(formatReport(makeMetrics())).not.toContain("Holdback");
+  });
+
+  it("the Holdback line makes the report 7 lines when declared", () => {
+    const m = makeMetrics({ holdbackDeclared: 1 });
+    expect(formatReport(m).split("\n").length).toBe(7);
   });
 });
